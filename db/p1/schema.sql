@@ -92,3 +92,12 @@ GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_OrderItems_ProductId')
     CREATE INDEX IX_OrderItems_ProductId ON dbo.OrderItems(ProductId);
 GO
+
+-- Лаб. 08: ідемпотентність споживача подій Каталогу (EventId — первинний ключ; вставка й оновлення в одній транзакції)
+IF OBJECT_ID(N'dbo.ProcessedEvents', N'U') IS NULL
+CREATE TABLE dbo.ProcessedEvents (
+    EventId     UNIQUEIDENTIFIER NOT NULL CONSTRAINT PK_ProcessedEvents PRIMARY KEY,
+    EventType   NVARCHAR(100)    NOT NULL,
+    ProcessedAt DATETIME2        NOT NULL CONSTRAINT DF_ProcessedEvents_ProcessedAt DEFAULT SYSUTCDATETIME()
+);
+GO

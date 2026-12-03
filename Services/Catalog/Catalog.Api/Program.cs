@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Hosting.Messaging;
 using System.Diagnostics;
 using Catalog.Api.Caching;
 using Catalog.Api.Grpc;
@@ -33,7 +34,8 @@ builder.Services.AddScoped<CategoryService>();
 builder.Services.AddScoped<IProductService, CachedProductService>();
 builder.Services.AddScoped<ICategoryService, CachedCategoryService>();
 builder.Services.AddHostedService<CacheWarmupService>();
-builder.Services.AddSingleton<CatalogMetrics>();                  // Лаб. 07: бізнес-метрики
+builder.Services.AddSingleton<CatalogMetrics>();
+builder.AddEventBus("rabbitmq");                                  // Лаб. 08: публікація подій у catalog-events                  // Лаб. 07: бізнес-метрики
 
 // --- Лаб. 07: readiness — SQL Server (Unhealthy) і Redis (Degraded: кеш необов'язковий)
 var catalogHealth = builder.Services.AddHealthChecks()

@@ -8,7 +8,8 @@ namespace Catalog.Api.Caching;
 /// Декоратор IProductService: cache-aside L1 → L2 → БД для картки товару; кожна операція запису синхронно
 /// інвалідує ключ catalog:product:{id}. Бізнес-логіка ProductService (Лаб. 03) не змінюється.
 /// </summary>
-public sealed class CachedProductService(ProductService inner, ITwoLevelCache cache, Catalog.Api.Metrics.CatalogMetrics metrics) : IProductService
+public sealed class CachedProductService(ProductService inner, ITwoLevelCache cache, Catalog.Api.Metrics.CatalogMetrics metrics,
+    Microsoft.Extensions.Hosting.Messaging.IEventPublisher events) : IProductService
 {
     // Лаб. 07: тривалість кожної операції запису (успішної чи ні) + бізнес-лічильники
     private async Task Measure(string operation, Func<Task> action)
@@ -36,7 +37,20 @@ public sealed class CachedProductService(ProductService inner, ITwoLevelCache ca
     }
 
     public async Task UpdateAsync(int id, UpdateProductDto input, CancellationToken ct)
-    => await Measure("update", async () => { await inner.UpdateAsync(id, input, ct); metrics.ProductChanged("update"); await cache.InvalidateAsync(ProductKey(id), "ProductUpdated", ct); });
+    => await Measure("update", async () =>
+    {
+        var before = await inner.GetByIdAsync(id, ct);                     // джерело істини, не кеш
+        await inner.UpdateAsync(id, input, ct);                            // спершу збереження в БД…
+        metrics.ProductChanged("update");
+        await cache.InvalidateAsync(ProductKey(id), "ProductUpdated", ct);
+        // …і лише потім публікація (Лаб. 08). Між ними подія може загубитися — гарантію дав би Transactional Outbox.
+        if (before.Price != input.Price)
+            await events.PublishAsync(new Microsoft.Extensions.Hosting.Messaging.ProductPriceChanged(id, before.Price, input.Price),
+                Microsoft.Extensions.Hosting.Messaging.ProductPriceChanged.RoutingKey, ct);
+        if (!string.Equals(before.Name, input.Name, StringComparison.Ordinal))
+            await events.PublishAsync(new Microsoft.Extensions.Hosting.Messaging.ProductRenamed(id, before.Name, input.Name),
+                Microsoft.Extensions.Hosting.Messaging.ProductRenamed.RoutingKey, ct);
+    });
 
     public async Task RemoveStockAsync(int id, int quantity, CancellationToken ct)
     => await Measure("stock_remove", async () => { await inner.RemoveStockAsync(id, quantity, ct); metrics.Stock("remove", quantity); await cache.InvalidateAsync(ProductKey(id), "StockRemoved", ct); });

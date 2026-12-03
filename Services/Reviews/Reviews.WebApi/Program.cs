@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Hosting.Messaging;
 using System.Diagnostics;
 using Reviews.Application;
 using Reviews.Infrastructure;
@@ -20,6 +21,10 @@ builder.Services.AddInfrastructure(builder.Configuration);
 
 // Лаб. 07: бізнес-метрики через MediatR-поведінку + readiness MongoDB
 builder.Services.AddSingleton<ReviewsMetrics>();
+
+// Лаб. 08: RabbitMQ + споживач подій Каталогу (оновлення productName у відгуках)
+builder.AddEventBus("rabbitmq");
+builder.Services.AddHostedService<Reviews.WebApi.Messaging.CatalogSyncConsumer>();
 builder.Services.AddTransient(typeof(MediatR.IPipelineBehavior<,>), typeof(MetricsBehavior<,>));
 builder.Services.AddHealthChecks()
     .AddMongoDb(sp => sp.GetRequiredService<MongoDbContext>().Database, name: "mongodb-reviews", tags: ["ready"], timeout: TimeSpan.FromSeconds(5));

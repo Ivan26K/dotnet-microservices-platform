@@ -399,3 +399,34 @@ gRPC-сервіси — це адаптери над тими самими се�
 - У кожному gRPC-сервісі є `AddGrpcHealthChecks()` + `MapGrpcHealthChecksService()`.
 - `/health/live` перевіряє лише процес (тег `live`) і не залежить від БД. `/health/ready` повертає JSON з деталями кожної перевірки: 200 для Healthy і Degraded, 503 для Unhealthy. `/health` містить усі перевірки.
 - AppHost: `WithHttpHealthCheck("/health")` для всіх сервісів, Aggregator і Gateway, тож Dashboard показує стан ресурсів, а `WaitFor` чекає Healthy.
+
+## Лаб. 08 — подієва архітектура з RabbitMQ
+
+Реалізує політику дублювання з Лаб. 01: Каталог — джерело істини, а Замовлення й Відгуки тримають копії й оновлюють їх подіями (eventual consistency).
+
+**Топологія** (оголошується в коді під час старту, `Platform.ServiceDefaults/Messaging/Messaging.cs`):
+- AppHost: `AddRabbitMQ("rabbitmq").WithDataVolume().WithManagementPlugin()` (UI на 15672). Брокер передається через `WithReference(rabbit)` у catalog-api, orders-api, reviews-api. У сервісах — `AddRabbitMQClient` (один `IConnection` на застосунок, канали окремо, RabbitMQ.Client 7 async).
+- `catalog-events` — topic exchange з ключами `product.price_changed` і `product.renamed`.
+- Черги `orders.catalog-sync` і `reviews.catalog-sync` (durable, binding `product.*`). Кожна має `x-dead-letter-exchange = catalog-events.dlx` і DLQ `<queue>.dlq`.
+- Publisher не знає про споживачів, кілька черг отримують ту саму подію, а екземпляри одного сервісу конкурують за свою чергу.
+
+**Події** (`Messaging/Events.cs`): незмінні record-и в минулому часі — `ProductPriceChanged`, `ProductRenamed`. Кожна містить `EventId`, `OccurredAt` і `CorrelationId`. Нові поля лише додаються.
+
+**Publisher** (`RabbitMqEventPublisher`):
+- JSON camelCase, `DeliveryMode = Persistent`, `MessageId = EventId`, `Type` = назва події, заголовок `x-correlation-id`.
+- Контекст трасування записується в заголовки у форматі W3C `traceparent` (пропагатор OpenTelemetry). Span типу Producer.
+- Каталог публікує подію в `CachedProductService.UpdateAsync` після збереження в БД, і лише якщо ціна чи назва справді змінилися. Між збереженням і публікацією подія може загубитися — гарантію дав би Transactional Outbox.
+
+**Consumers** (`RabbitMqConsumer` — BackgroundService з власним каналом):
+- `BasicQos(prefetch 10)`, `autoAck: false`, завершення за `stoppingToken`.
+- Контекст трасування відновлюється з заголовків (`byte[]`), і стартує Activity типу Consumer з тегами `messaging.system` і `messaging.destination.name`. ActivitySource `Platform.Messaging` зареєстровано в ServiceDefaults, тож видно trace HTTP PUT → publish → process → SQL/MongoDB.
+- **Orders** (`orders.catalog-sync`): `INSERT ProcessedEvents` (PK EventId) і `UPDATE Products SET Price|Name WHERE CatalogId = …` виконуються в одній SQL-транзакції. `OrderItems.UnitPrice` не змінюється, тож ціни в оформлених замовленнях лишаються незмінними. Повторна подія з тим самим EventId пропускається.
+- **Reviews** (`reviews.catalog-sync`): `UpdateMany` встановлює `productSnapshot.name` (і `price`) в усіх відгуках про товар. Ідемпотентність забезпечує колекція `processedEvents` з `_id = EventId`: duplicate key означає, що подію вже оброблено.
+
+**Повтори та DLQ**
+- Некоректний JSON, невідомий тип чи `PermanentMessageException` → `BasicNackAsync(requeue: false)` → DLX → DLQ.
+- Тимчасовий збій (БД недоступна, таймаут) → у чергу публікується копія з `x-retry-count + 1` (затримка 1, 2 с), а оригінал підтверджується. Після 3 спроб — nack → DLQ, де RabbitMQ додає заголовок `x-death`.
+- Кожна спроба логується з EventType, MessageId і CorrelationId.
+- Якщо зупинити orders-api, події накопичуються в durable-черзі й обробляються після запуску.
+
+Схема Orders доповнена таблицею `dbo.ProcessedEvents` (`db/p1/schema.sql`, ідемпотентно).

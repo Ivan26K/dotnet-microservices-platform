@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Hosting.Messaging;
 using System.Diagnostics;
 using Microsoft.Extensions.Hosting.Grpc;
 using Orders.Api.Grpc;
@@ -40,6 +41,10 @@ builder.Services.AddScoped<OrderService>();
 builder.Services.AddScoped<IOrderService, MeteredOrderService>();   // Лаб. 07: бізнес-метрики (декоратор)
 builder.Services.AddSingleton<OrdersMetrics>();
 builder.Services.AddHostedService<PendingOrdersRefresher>();
+
+// --- Лаб. 08: RabbitMQ (IConnection від Aspire) + споживач подій Каталогу
+builder.AddEventBus("rabbitmq");
+builder.Services.AddHostedService<Orders.Api.Messaging.CatalogSyncConsumer>();
 
 // --- Лаб. 07: readiness — SQL Server (тег "ready", таймаут 5 с)
 builder.Services.AddHealthChecks()

@@ -84,7 +84,8 @@ public static class Extensions
                 .SetSampler(new ParentBasedSampler(new TraceIdRatioBasedSampler(samplingRatio)))
                 .AddSource(builder.Environment.ApplicationName)                         // власні spans сервісу
                 .AddSource("MongoDB.Driver.Core.Extensions.DiagnosticSources")          // MongoDB (Лаб. 04)
-                .AddSource(Caching.CacheMetrics.MeterName)                              // spans операцій кешу (Лаб. 06)
+                .AddSource(Caching.CacheMetrics.MeterName)
+                .AddSource(Messaging.MessagingTelemetry.SourceName)                     // publish/consume через RabbitMQ (Лаб. 08)                              // spans операцій кешу (Лаб. 06)
                 .AddAspNetCoreInstrumentation(o => o.Filter = ctx =>
                     !ctx.Request.Path.StartsWithSegments(HealthEndpointPath) && !ctx.Request.Path.StartsWithSegments(AlivenessEndpointPath))
                 .AddHttpClientInstrumentation()
