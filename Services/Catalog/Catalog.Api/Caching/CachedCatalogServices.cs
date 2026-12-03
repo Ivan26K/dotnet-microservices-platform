@@ -1,0 +1,73 @@
+using Catalog.Bll.Dtos;
+using Catalog.Bll.Services;
+using Microsoft.Extensions.Hosting.Caching;
+
+namespace Catalog.Api.Caching;
+
+/// <summary>
+/// Декоратор IProductService: cache-aside L1 → L2 → БД для картки товару; кожна операція запису синхронно
+/// інвалідує ключ catalog:product:{id}. Бізнес-логіка ProductService (Лаб. 03) не змінюється.
+/// </summary>
+public sealed class CachedProductService(ProductService inner, ITwoLevelCache cache) : IProductService
+{
+    public static string ProductKey(int id) => $"catalog:product:{id}";
+
+    public Task<ProductDetailsDto> GetByIdAsync(int id, CancellationToken ct)
+        => cache.GetOrCreateAsync<ProductDetailsDto>(ProductKey(id), async c => await inner.GetByIdAsync(id, c), CacheEntrySettings.Default, ct)!;
+
+    // списки з фільтрами змінюються часто й мають багато варіантів ключів — читаємо з БД
+    public Task<PagedResult<ProductDto>> GetListAsync(ProductQuery query, CancellationToken ct) => inner.GetListAsync(query, ct);
+    public Task<IReadOnlyList<ProductDto>> GetLowStockAsync(int threshold, CancellationToken ct) => inner.GetLowStockAsync(threshold, ct);
+    public Task<IReadOnlyList<ProductDto>> GetRecentlyTaggedAsync(string tag, int days, CancellationToken ct) => inner.GetRecentlyTaggedAsync(tag, days, ct);
+
+    public Task<ProductDto> CreateAsync(CreateProductDto input, CancellationToken ct) => inner.CreateAsync(input, ct);
+
+    public async Task UpdateAsync(int id, UpdateProductDto input, CancellationToken ct)
+    { await inner.UpdateAsync(id, input, ct); await cache.InvalidateAsync(ProductKey(id), "ProductUpdated", ct); }
+
+    public async Task RemoveStockAsync(int id, int quantity, CancellationToken ct)
+    { await inner.RemoveStockAsync(id, quantity, ct); await cache.InvalidateAsync(ProductKey(id), "StockRemoved", ct); }
+
+    public async Task AddStockAsync(int id, int quantity, CancellationToken ct)
+    { await inner.AddStockAsync(id, quantity, ct); await cache.InvalidateAsync(ProductKey(id), "StockAdded", ct); }
+
+    public async Task DeleteAsync(int id, CancellationToken ct)
+    { await inner.DeleteAsync(id, ct); await cache.InvalidateAsync(ProductKey(id), "ProductDeleted", ct); }
+}
+
+/// <summary>Довідник категорій: рідко змінюється → absolute expiration (L1 5 хв, L2 1 год).</summary>
+public sealed class CachedCategoryService(CategoryService inner, ITwoLevelCache cache) : ICategoryService
+{
+    public const string AllKey = "catalog:categories:all";
+
+    public Task<IReadOnlyList<CategoryDto>> GetAllAsync(CancellationToken ct)
+        => cache.GetOrCreateAsync<IReadOnlyList<CategoryDto>>(AllKey, async c => await inner.GetAllAsync(c), CacheEntrySettings.Reference, ct)!;
+
+    public Task<CategoryWithProductsDto> GetWithProductsAsync(int id, CancellationToken ct) => inner.GetWithProductsAsync(id, ct);
+}
+
+/// <summary>Прогрівання кешу: довідник категорій і перші товари — під час старту та кожні 10 хв.</summary>
+public sealed class CacheWarmupService(IServiceScopeFactory scopes, ILogger<CacheWarmupService> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(3), ct);
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(10));
+        do
+        {
+            try
+            {
+                using var scope = scopes.CreateScope();
+                var categories = await scope.ServiceProvider.GetRequiredService<ICategoryService>().GetAllAsync(ct);
+                var productsSvc = scope.ServiceProvider.GetRequiredService<IProductService>();
+                var page = await productsSvc.GetListAsync(new ProductQuery(), ct);
+                foreach (var p in page.Items) await productsSvc.GetByIdAsync(p.Id, ct);
+                logger.LogInformation("Cache warmup done: {CategoriesCount} categories, {ProductsCount} products", categories.Count, page.Items.Count);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Cache warmup failed");
+            }
+        } while (await timer.WaitForNextTickAsync(ct));
+    }
+}

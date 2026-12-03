@@ -1,5 +1,9 @@
 using System.Diagnostics;
+using Catalog.Api.Caching;
+using Catalog.Api.Grpc;
 using Catalog.Api.Infrastructure;
+using Microsoft.Extensions.Hosting.Caching;
+using Microsoft.Extensions.Hosting.Grpc;
 using Catalog.Bll.Mapping;
 using Catalog.Bll.Services;
 using Catalog.Bll.Validation;
@@ -13,6 +17,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 // --- Лаб. 05: спільні налаштування платформи (Serilog, OpenTelemetry, health checks, service discovery, CorrelationId)
 builder.AddServiceDefaults();
+builder.AddTwoLevelCache("redis");          // L1 IMemoryCache + L2 Redis (Лаб. 06)
 
 // --- DAL: EF Core + Unit of Work (Scoped — один DbContext на запит)
 builder.Services.AddDbContext<CatalogDbContext>(o =>
@@ -21,8 +26,15 @@ builder.Services.AddDbContext<CatalogDbContext>(o =>
 builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
 
 // --- BLL: сервіси, AutoMapper, FluentValidation (валідатори викликаються явно в контролерах)
-builder.Services.AddScoped<IProductService, ProductService>();
-builder.Services.AddScoped<ICategoryService, CategoryService>();
+// Лаб. 06: кешуючі декоратори поверх сервісів BLL (бізнес-логіка не змінюється)
+builder.Services.AddScoped<ProductService>();
+builder.Services.AddScoped<CategoryService>();
+builder.Services.AddScoped<IProductService, CachedProductService>();
+builder.Services.AddScoped<ICategoryService, CachedCategoryService>();
+builder.Services.AddHostedService<CacheWarmupService>();
+builder.Services.AddGrpc(o => { o.Interceptors.Add<Microsoft.Extensions.Hosting.Grpc.GrpcServerLoggingInterceptor>(); o.EnableDetailedErrors = builder.Environment.IsDevelopment(); });
+builder.UseGrpcPort();                       // окремий HTTP/2-порт для gRPC (Лаб. 06)
+
 builder.Services.AddAutoMapper(cfg =>
 {
     cfg.LicenseKey = builder.Configuration["AutoMapper:LicenseKey"];
@@ -63,6 +75,7 @@ app.UseStatusCodePages();
 app.UseSwagger();
 app.UseSwaggerUI();
 app.MapControllers();
+app.MapGrpcService<CatalogGrpcService>();
 app.MapGet("/", () => Results.Redirect("/swagger")).ExcludeFromDescription();
 
 app.Run();

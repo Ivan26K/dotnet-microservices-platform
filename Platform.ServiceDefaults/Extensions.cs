@@ -72,11 +72,14 @@ public static class Extensions
             .WithMetrics(m => m
                 .AddAspNetCoreInstrumentation()
                 .AddHttpClientInstrumentation()
-                .AddRuntimeInstrumentation())
+                .AddRuntimeInstrumentation()
+                .AddMeter(Caching.CacheMetrics.MeterName)                               // попадання/промахи кешу (Лаб. 06)
+                .AddMeter("Grpc.AspNetCore.Server", "Grpc.Net.Client"))                 // метрики gRPC
             .WithTracing(t => t
                 .SetSampler(new ParentBasedSampler(new TraceIdRatioBasedSampler(samplingRatio)))
                 .AddSource(builder.Environment.ApplicationName)                         // власні spans сервісу
                 .AddSource("MongoDB.Driver.Core.Extensions.DiagnosticSources")          // MongoDB (Лаб. 04)
+                .AddSource(Caching.CacheMetrics.MeterName)                              // spans операцій кешу (Лаб. 06)
                 .AddAspNetCoreInstrumentation(o => o.Filter = ctx =>
                     !ctx.Request.Path.StartsWithSegments(HealthEndpointPath) && !ctx.Request.Path.StartsWithSegments(AlivenessEndpointPath))
                 .AddHttpClientInstrumentation()

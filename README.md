@@ -306,3 +306,57 @@ gateway («Generated/Request started», «route aggregator → …: 200 in N ms�
 У Traces trace `gateway: GET /api/aggregator/{**catch-all}` містить spans aggregator, HTTP-викликів, SQL і MongoDB.
 
 > Примітка про дані: `productId` у замовленнях відповідає ідентифікатору товару в каталозі (`CatalogId` у `db/p1/seed.sql`); Aggregator зіставляє позиції замовлення з товарами каталогу й відгуками саме за ним.
+
+## Лаб. 06 — gRPC-виклики та дворівневе кешування (Memory + Redis)
+
+**Інфраструктура.** AppHost додає `AddRedis("redis").WithDataVolume()`. Redis підключено до catalog-api та aggregator через `WithReference(redis).WaitFor(redis)`, тож рядок підключення приходить як `ConnectionStrings:redis`.
+Кожен мікросервіс має окремий endpoint `grpc` (`WithHttpEndpoint(name: "grpc", env: "GRPC_PORT")`). REST лишається на HTTP/1.1, а gRPC без TLS отримує власний порт лише з HTTP/2 (`UseGrpcPort()` у ServiceDefaults).
+
+**Дворівневий кеш** (`Platform.ServiceDefaults/Caching/TwoLevelCache.cs`, реєстрація `builder.AddTwoLevelCache("redis")`):
+- L1 — `IMemoryCache` з `SizeLimit = 10 000` і `CompactionPercentage`. Кожен запис має `Size = 1`, sliding expiration для «гарячих» даних і absolute expiration для довідників.
+- L2 — Redis через `AddRedisDistributedCache` (Aspire-інтеграція з health check і трасуванням); DTO серіалізуються через System.Text.Json.
+- Cache-aside: L1 → L2 → БД, проміжні рівні заповнюються на зворотному шляху. L1 завжди коротший за L2: для товару 1 хв проти 10 хв, для категорій 5 хв проти 1 год.
+- Якщо Redis недоступний, помилка логується, а L2 вимикається на 30 с. Сервіс працює далі з L1 і БД — повільніше, але не падає.
+- Структуровані логи «Cache hit L1/L2», «Cache miss», «Cache invalidated {CacheKey}, reason {Reason}». Для кожної операції створюється span `cache get` з тегом `cache.hit`.
+- Метрики `platform.cache.hits{level}`, `platform.cache.misses`, `platform.cache.invalidations`, `platform.cache.l2_errors` (Meter `Platform.Cache`) видно в Dashboard → Metrics. Hit ratio та статистика є в health check `cache-stats`.
+
+**Каталог.** Кешування зроблено декораторами `CachedProductService` і `CachedCategoryService` поверх сервісів BLL з Лаб. 03, тож бізнес-логіка не змінювалась.
+- Ключі `catalog:product:{id}` та `catalog:categories:all`.
+- Update, AddStock, RemoveStock і Delete синхронно інвалідують ключ товару.
+- `CacheWarmupService` (BackgroundService) прогріває категорії й перші товари під час старту та кожні 10 хв.
+
+**gRPC-контракти.** Файли `Protos/catalog.proto`, `orders.proto` і `reviews.proto` лежать у відповідних сервісах (`GrpcServices="Server"`), а Aggregator підключає ті самі файли з `GrpcServices="Client"`.
+
+| Сервіс | RPC |
+|---|---|
+| `catalog.CatalogService` | `GetProduct`, `GetProductsByIds` |
+| `orders.OrdersService` | `GetOrder` (позиції, `google.protobuf.Timestamp`) |
+| `reviews.ReviewsService` | `GetForProducts` (рейтинг + останні відгуки) |
+
+gRPC-сервіси — це адаптери над тими самими сервісами BLL та MediatR-запитами, що й REST. Тому кеш Каталогу працює для обох протоколів.
+- Невалідні запити повертають `InvalidArgument`, а неіснуючі записи — `NotFound`, а не Internal.
+- `GrpcServerLoggingInterceptor` логує метод, статус і тривалість кожного виклику.
+
+**Aggregator на gRPC.** Типізовані клієнти зареєстровано через `AddGrpcClient<...>(o => o.Address = new Uri("http://_grpc.catalog-api"))`: service discovery знаходить іменований endpoint `grpc`.
+- Фабрика використовує HttpClient з налаштуваннями ServiceDefaults (resilience, `CorrelationIdHandler`), тож `X-Correlation-Id` потрапляє в метадані кожного gRPC-виклику. `GrpcClientLoggingInterceptor` логує «Calling … / responded in … ms».
+- `GrpcOrderAggregator`: спершу `GetOrder`, потім паралельно `GetProductsByIds` і `GetForProducts` через `Task.WhenAll`, з deadline 3 с і `CancellationToken`. `RpcException` зі статусом Unavailable чи DeadlineExceeded потрапляє у `warnings`.
+- `CachedFullOrderService`: кеш у Redis `aggregator:order:{id}:full` з TTL 30 с (коротше, ніж кеші сервісів) перевіряється до gRPC-викликів. Часткові відповіді не кешуються. Заголовок відповіді `X-Cache: HIT/MISS`.
+
+Ендпоінти Aggregator:
+- `GET /api/aggregator/orders/{id}/full` — gRPC + кеш;
+- `…/full-grpc` — gRPC без кешу;
+- `…/full-http` — HTTP REST з Лаб. 05, лишено для порівняння; обидва останні повертають `X-Elapsed-Ms`.
+
+**Перевірено (через Gateway, порт 5000)**
+
+| Сценарій | Результат |
+|---|---|
+| `GET /api/aggregator/orders/1/full` двічі | `X-Cache: MISS`, потім `X-Cache: HIT` |
+| `GET /api/products/3` → `POST /api/products/3/stock/add {5}` → `GET` | `availableStock` 2 → 7: кеш інвалідовано синхронно |
+| Redis зупинено → `GET /api/products/4` двічі | 200 за 5 с (таймаут Redis), далі 200 за 11 мс з L1; помилки не було |
+| catalog-api зупинено → `…/full-grpc` | 200 за 3 с (deadline), `"warnings": ["catalog-api is unavailable"]`, позиції без блоку `catalog` |
+| неіснуюче замовлення | gRPC `NotFound` → 404 ProblemDetails |
+| gRPC проти HTTP, 10 послідовних запитів `…/full-grpc` і `…/full-http` | у середньому **49.9 мс (gRPC)** проти **58.4 мс (HTTP)** |
+
+Затримки знято на локальній машині з усіма сервісами, тож різниця невелика. Основний виграш gRPC — одне мультиплексоване HTTP/2-з'єднання й бінарний формат, і він зростає з кількістю паралельних викликів і розміром відповідей.
+Якщо змінити номер поля в `.proto` лише на сервері, клієнт перестає коректно читати це поле: формат визначають номери полів, а не імена. Тому номери після публікації не змінюються.

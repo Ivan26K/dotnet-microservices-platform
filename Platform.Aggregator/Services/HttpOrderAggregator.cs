@@ -4,14 +4,14 @@ using Platform.Aggregator.Models;
 
 namespace Platform.Aggregator.Services;
 
-/// <summary>Aggregator Pattern: замовлення + (паралельно) каталог і відгуки; часткові відмови → Warnings.</summary>
-public class OrderAggregator(OrdersClient orders, CatalogClient catalog, ReviewsClient reviews, ILogger<OrderAggregator> logger)
+/// <summary>Лаб. 05 (HTTP REST), лишено для порівняння затримок з gRPC. Aggregator Pattern: замовлення + (паралельно) каталог і відгуки; часткові відмови → Warnings.</summary>
+public class HttpOrderAggregator(OrdersClient orders, CatalogClient catalog, ReviewsClient reviews, ILogger<HttpOrderAggregator> logger)
 {
     private static readonly ActivitySource Source = new("Platform.Aggregator");
 
     public async Task<FullOrderDto?> GetFullOrderAsync(long orderId, CancellationToken ct)
     {
-        using var activity = Source.StartActivity("AggregateFullOrder");
+        using var activity = Source.StartActivity("AggregateFullOrderHttp");
         activity?.SetTag("order.id", orderId);
 
         var warnings = new List<string>();

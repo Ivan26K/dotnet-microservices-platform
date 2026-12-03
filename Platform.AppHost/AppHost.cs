@@ -16,17 +16,27 @@ var mongo = builder.AddMongoDB("mongo")
     .WithLifetime(ContainerLifetime.Persistent);
 var reviewsDb = mongo.AddDatabase("ReviewsDb");   // Лаб. 04
 
+// --- Redis (Лаб. 06): L2-кеш Каталогу та кеш агрегованих відповідей; ConnectionStrings:redis передається через WithReference
+var redis = builder.AddRedis("redis")
+    .WithDataVolume("platform-redis-data")
+    .WithLifetime(ContainerLifetime.Persistent);
+
 // --- Мікросервіси: рядки підключення приходять як ConnectionStrings:<ім'я бази>; WaitFor — не стартувати до готовності БД
 var orders = builder.AddDotnetProject("orders-api", "../Services/Orders/Orders.Api/Orders.Api.csproj")
-    .WithReference(ordersDb).WaitFor(ordersDb);
+    .WithReference(ordersDb).WaitFor(ordersDb)
+    .WithHttpEndpoint(name: "grpc", env: "GRPC_PORT");                    // окремий HTTP/2-порт для gRPC (Лаб. 06)
 var catalog = builder.AddDotnetProject("catalog-api", "../Services/Catalog/Catalog.Api/Catalog.Api.csproj")
-    .WithReference(catalogDb).WaitFor(catalogDb);
+    .WithReference(catalogDb).WaitFor(catalogDb)
+    .WithReference(redis).WaitFor(redis)
+    .WithHttpEndpoint(name: "grpc", env: "GRPC_PORT");
 var reviews = builder.AddDotnetProject("reviews-api", "../Services/Reviews/Reviews.WebApi/Reviews.WebApi.csproj")
-    .WithReference(reviewsDb).WaitFor(reviewsDb);
+    .WithReference(reviewsDb).WaitFor(reviewsDb)
+    .WithHttpEndpoint(name: "grpc", env: "GRPC_PORT");
 
 // --- Aggregator: паралельно опитує три сервіси
 var aggregator = builder.AddDotnetProject("aggregator", "../Platform.Aggregator/Platform.Aggregator.csproj")
     .WithReference(orders).WithReference(catalog).WithReference(reviews)
+    .WithReference(redis).WaitFor(redis)
     .WaitFor(orders).WaitFor(catalog).WaitFor(reviews);
 
 // --- Gateway (YARP): єдина точка входу на фіксованому порту 5000. Порядок: БД → сервіси → Aggregator → Gateway

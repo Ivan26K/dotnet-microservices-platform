@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using Microsoft.Extensions.Hosting.Grpc;
+using Orders.Api.Grpc;
 using Orders.Api.Infrastructure;
 using Orders.Bll.Mapping;
 using Orders.Bll.Services;
@@ -35,6 +37,11 @@ builder.Services.AddScoped<ICustomerService, CustomerService>();
 builder.Services.AddScoped<IProductService, ProductService>();
 builder.Services.AddScoped<IOrderService, OrderService>();
 
+// --- Лаб. 06: gRPC-API для внутрішніх викликів
+builder.Services.AddGrpc(o => { o.Interceptors.Add<Microsoft.Extensions.Hosting.Grpc.GrpcServerLoggingInterceptor>(); o.EnableDetailedErrors = builder.Environment.IsDevelopment(); });
+builder.UseGrpcPort();                       // окремий HTTP/2-порт для gRPC (Лаб. 06)
+
+
 // --- Web/API
 builder.Services.AddControllers();
 builder.Services.AddProblemDetails(o => o.CustomizeProblemDetails = ctx =>
@@ -62,6 +69,7 @@ app.UseStatusCodePages();
 app.UseSwagger();
 app.UseSwaggerUI();
 app.MapControllers();
+app.MapGrpcService<OrdersGrpcService>();
 app.MapGet("/", () => Results.Redirect("/swagger")).ExcludeFromDescription();
 
 app.Run();

@@ -3,6 +3,8 @@ using Reviews.Application;
 using Reviews.Infrastructure;
 using Reviews.Infrastructure.Persistence;
 using Reviews.Infrastructure.Seeding;
+using Microsoft.Extensions.Hosting.Grpc;
+using Reviews.WebApi.Grpc;
 using Reviews.WebApi.Infrastructure;
 using Serilog;
 
@@ -14,6 +16,11 @@ builder.AddServiceDefaults();
 // DI — по методу розширення на кожен шар
 builder.Services.AddApplication(builder.Configuration);
 builder.Services.AddInfrastructure(builder.Configuration);
+
+// Лаб. 06: gRPC-API для внутрішніх викликів
+builder.Services.AddGrpc(o => { o.Interceptors.Add<Microsoft.Extensions.Hosting.Grpc.GrpcServerLoggingInterceptor>(); o.EnableDetailedErrors = builder.Environment.IsDevelopment(); });
+builder.UseGrpcPort();                       // окремий HTTP/2-порт для gRPC (Лаб. 06)
+
 
 builder.Services.AddControllers();
 builder.Services.AddProblemDetails(o => o.CustomizeProblemDetails = ctx =>
@@ -43,6 +50,7 @@ app.UseStatusCodePages();
 app.UseSwagger();
 app.UseSwaggerUI();
 app.MapControllers();
+app.MapGrpcService<ReviewsGrpcService>();
 app.MapGet("/", () => Results.Redirect("/swagger")).ExcludeFromDescription();
 
 app.Run();
