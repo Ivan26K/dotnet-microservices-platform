@@ -430,3 +430,43 @@ gRPC-сервіси — це адаптери над тими самими се�
 - Якщо зупинити orders-api, події накопичуються в durable-черзі й обробляються після запуску.
 
 Схема Orders доповнена таблицею `dbo.ProcessedEvents` (`db/p1/schema.sql`, ідемпотентно).
+
+## Лаб. 09 — автентифікація та авторизація (Частина 1: ASP.NET Identity + JWT)
+
+**Auth Service** (`Services/Auth/Auth.Api`) працює на окремій базі `IdentityDb`. AppHost створює її як `sql.AddDatabase("IdentityDb")` і передає через `WithReference`.
+- `ApplicationUser : IdentityUser`, `AuthDbContext : IdentityDbContext<ApplicationUser>`, власна таблиця `RefreshTokens`.
+- EF-міграція `InitialIdentity` створює AspNetUsers, AspNetRoles, AspNetUserRoles, AspNetUserTokens та інші таблиці й застосовується при старті.
+- Identity: пароль ≥ 8 символів з цифрою й великою літерою, lockout після 5 невдалих спроб на 15 хв, унікальний email.
+- Ролі `User` і `Admin` створюються при старті. Адміністратор `admin@platform.local` теж створюється при старті; його пароль — параметр-секрет AppHost `admin-password`.
+- JWT-секрет — параметр-секрет AppHost `jwt-secret`. Він передається як `Jwt__SecretKey` в Auth Service і в усі мікросервіси й у коді не зберігається.
+
+**`IJwtTokenService`**: `GenerateAccessToken`, `GenerateRefreshToken`, `ValidateToken`.
+- Access token живе 15 хв (claims `sub`, `unique_name`, `email`, `jti`, ролі) і повертається в тілі відповіді.
+- Refresh token живе 7 днів, генерується як криптовипадкові 64 байти. У БД зберігається лише SHA-256 хеш, клієнту токен віддається в **HttpOnly cookie** (`SameSite=Strict`, `Path=/auth`).
+- **Rotation**: кожен `refresh` відкликає старий токен (`ReplacedByTokenHash`) і видає новий. Якщо хтось повторно використає вже відкликаний токен, відкликаються всі токени користувача (reuse detection).
+
+**Endpoints** (через Gateway: `/auth/**` і `/users/**` → auth-api):
+
+| Endpoint | Доступ | Опис |
+|---|---|---|
+| `POST /auth/register` | guest | створює користувача з роллю User; посилання підтвердження email → лог (dev email sender) |
+| `POST /auth/confirm-email` | guest | одноразовий токен Identity |
+| `POST /auth/login` | guest | 200 + access token + cookie; 401 невірні дані; 423 lockout; 403 email не підтверджено |
+| `POST /auth/refresh` | cookie | rotation |
+| `POST /auth/revoke` | User | відкликає всі refresh-токени користувача |
+| `POST /auth/logout` | — | відкликає поточний refresh token, видаляє cookie |
+| `POST /auth/forgot-password` → `POST /auth/reset-password` | guest | одноразовий токен; після скидання всі refresh-токени відкликаються |
+| `GET /users/me` | User | профіль і ролі |
+| `GET /users`, `POST /users/{id}/roles`, `DELETE /users/{id}/roles/{role}` | Admin | керування ролями |
+
+**Захист мікросервісів.** `AddJwtAuthentication()` у ServiceDefaults валідує issuer, audience, підпис і термін дії. `UseApiWriteProtection()` діє в orders-api, catalog-api і reviews-api:
+
+| Операція | guest | User | Admin |
+|---|---|---|---|
+| `GET /api/**` | 200 | 200 | 200 |
+| `POST/PUT/PATCH /api/**` | 401 | 2xx | 2xx |
+| `DELETE /api/**` | 401 | 403 | 2xx |
+
+Gateway пересилає заголовок `Authorization` без змін. Внутрішні gRPC-виклики Aggregator (окремий порт) цей захист не зачіпає.
+
+> Частини 2 (Duende IdentityServer) і 3 (Keycloak + Pulumi) не реалізовано.

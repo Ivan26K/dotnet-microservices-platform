@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Hosting.Security;
 using Microsoft.Extensions.Hosting.Messaging;
 using System.Diagnostics;
 using Microsoft.Extensions.Hosting.Grpc;
@@ -20,6 +21,7 @@ _ = builder.Configuration.GetConnectionString("OrdersDb")
 
 // --- Лаб. 05: спільні налаштування платформи (Serilog, OpenTelemetry, health checks, service discovery, CorrelationId)
 builder.AddServiceDefaults();
+builder.AddJwtAuthentication();               // Лаб. 09: валідація JWT від Auth Service
 
 // --- DAL: одне з'єднання та один Unit of Work на HTTP-запит (Scoped)
 builder.Services.AddScoped<DbSession>();
@@ -73,7 +75,8 @@ builder.Services.AddSwaggerGen(o =>
 });
 
 var app = builder.Build();
-app.MapDefaultEndpoints();                 // CorrelationId, /health, /alive
+app.MapDefaultEndpoints();
+app.UseApiWriteProtection();               // Лаб. 09: GET — guest, запис — User, DELETE — Admin                 // CorrelationId, /health, /alive
 
 if (!app.Configuration.GetValue<bool>("SkipDbInit"))
     await DbInitializer.InitializeAsync(app.Configuration, app.Logger);

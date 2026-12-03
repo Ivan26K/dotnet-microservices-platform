@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Hosting.Security;
 using Microsoft.Extensions.Hosting.Messaging;
 using System.Diagnostics;
 using Reviews.Application;
@@ -14,6 +15,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Лаб. 05: спільні налаштування платформи (Serilog, OpenTelemetry, health checks, service discovery, CorrelationId)
 builder.AddServiceDefaults();
+builder.AddJwtAuthentication();               // Лаб. 09: валідація JWT від Auth Service
 
 // DI — по методу розширення на кожен шар
 builder.Services.AddApplication(builder.Configuration);
@@ -47,7 +49,8 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(o => o.CustomSchemaIds(t => t.FullName!.Replace("+", ".")));
 
 var app = builder.Build();
-app.MapDefaultEndpoints();                 // CorrelationId, /health, /alive
+app.MapDefaultEndpoints();
+app.UseApiWriteProtection();               // Лаб. 09: GET — guest, запис — User, DELETE — Admin                 // CorrelationId, /health, /alive
 
 // Індекси + ідемпотентний сідінг при старті
 using (var scope = app.Services.CreateScope())

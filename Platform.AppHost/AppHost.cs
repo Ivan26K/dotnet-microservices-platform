@@ -10,6 +10,7 @@ var sql = builder.AddSqlServer("sql", sqlPassword)
     .WithLifetime(ContainerLifetime.Persistent);
 var ordersDb  = sql.AddDatabase("OrdersDb");      // Лаб. 02
 var catalogDb = sql.AddDatabase("CatalogDb");     // Лаб. 03
+var identityDb = sql.AddDatabase("IdentityDb");   // Лаб. 09
 
 var mongo = builder.AddMongoDB("mongo")
     .WithDataVolume("platform-mongo-data")
@@ -27,22 +28,35 @@ var rabbit = builder.AddRabbitMQ("rabbitmq")
     .WithManagementPlugin()
     .WithLifetime(ContainerLifetime.Persistent);
 
+// --- Лаб. 09: секрети JWT і пароля адміністратора — параметри AppHost (user-secrets), не в коді
+var jwtSecret = builder.AddParameter("jwt-secret", secret: true);
+var adminPassword = builder.AddParameter("admin-password", secret: true);
+
+var auth = builder.AddDotnetProject("auth-api", "../Services/Auth/Auth.Api/Auth.Api.csproj")
+    .WithReference(identityDb).WaitFor(identityDb)
+    .WithEnvironment("Jwt__SecretKey", jwtSecret)
+    .WithEnvironment("Auth__AdminPassword", adminPassword)
+    .WithHttpHealthCheck("/health");
+
 // --- Мікросервіси: рядки підключення приходять як ConnectionStrings:<ім'я бази>; WaitFor — не стартувати до готовності БД
 var orders = builder.AddDotnetProject("orders-api", "../Services/Orders/Orders.Api/Orders.Api.csproj")
     .WithReference(ordersDb).WaitFor(ordersDb)
     .WithHttpEndpoint(name: "grpc", env: "GRPC_PORT")                     // окремий HTTP/2-порт для gRPC (Лаб. 06)
     .WithReference(rabbit).WaitFor(rabbit)
+    .WithEnvironment("Jwt__SecretKey", jwtSecret)
     .WithHttpHealthCheck("/health");                                      // стан у Dashboard; WaitFor чекає Healthy (Лаб. 07)
 var catalog = builder.AddDotnetProject("catalog-api", "../Services/Catalog/Catalog.Api/Catalog.Api.csproj")
     .WithReference(catalogDb).WaitFor(catalogDb)
     .WithReference(redis).WaitFor(redis)
     .WithHttpEndpoint(name: "grpc", env: "GRPC_PORT")
     .WithReference(rabbit).WaitFor(rabbit)
+    .WithEnvironment("Jwt__SecretKey", jwtSecret)
     .WithHttpHealthCheck("/health");                                     // стан у Dashboard; WaitFor чекає Healthy (Лаб. 07)
 var reviews = builder.AddDotnetProject("reviews-api", "../Services/Reviews/Reviews.WebApi/Reviews.WebApi.csproj")
     .WithReference(reviewsDb).WaitFor(reviewsDb)
     .WithHttpEndpoint(name: "grpc", env: "GRPC_PORT")
     .WithReference(rabbit).WaitFor(rabbit)
+    .WithEnvironment("Jwt__SecretKey", jwtSecret)
     .WithHttpHealthCheck("/health");                                     // стан у Dashboard; WaitFor чекає Healthy (Лаб. 07)
 
 // --- Aggregator: паралельно опитує три сервіси
@@ -56,7 +70,8 @@ var aggregator = builder.AddDotnetProject("aggregator", "../Platform.Aggregator/
 builder.AddDotnetProject("gateway", "../Platform.ApiGateway/Platform.ApiGateway.csproj")
     .WithHttpEndpoint(port: 5000, name: "public")
     .WithReference(orders).WithReference(catalog).WithReference(reviews).WithReference(aggregator)
-    .WaitFor(aggregator)
+    .WithReference(auth)
+    .WaitFor(aggregator).WaitFor(auth)
     .WithHttpHealthCheck("/health", endpointName: "public")
     .WithExternalHttpEndpoints();
 
