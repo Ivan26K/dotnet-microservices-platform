@@ -14,11 +14,8 @@ var builder = WebApplication.CreateBuilder(args);
 _ = builder.Configuration.GetConnectionString("OrdersDb")
     ?? throw new InvalidOperationException("Connection string 'OrdersDb' is missing");
 
-// --- Логування: Serilog (консоль, контекст запиту, без секретних даних)
-builder.Host.UseSerilog((ctx, cfg) => cfg
-    .ReadFrom.Configuration(ctx.Configuration)
-    .Enrich.FromLogContext()
-    .WriteTo.Console());
+// --- Лаб. 05: спільні налаштування платформи (Serilog, OpenTelemetry, health checks, service discovery, CorrelationId)
+builder.AddServiceDefaults();
 
 // --- DAL: одне з'єднання та один Unit of Work на HTTP-запит (Scoped)
 builder.Services.AddScoped<DbSession>();
@@ -54,6 +51,7 @@ builder.Services.AddSwaggerGen(o =>
 });
 
 var app = builder.Build();
+app.MapDefaultEndpoints();                 // CorrelationId, /health, /alive
 
 if (!app.Configuration.GetValue<bool>("SkipDbInit"))
     await DbInitializer.InitializeAsync(app.Configuration, app.Logger);

@@ -20,6 +20,7 @@ public class MongoDbContext
         if (string.IsNullOrWhiteSpace(o.ConnectionString)) throw new InvalidOperationException("MongoDb:ConnectionString не задано");
         var settings = MongoClientSettings.FromConnectionString(o.ConnectionString);
         settings.ServerSelectionTimeout = TimeSpan.FromSeconds(5);   // недоступна БД → швидкий 503, а не зависання
+        settings.ClusterConfigurator = cb => cb.Subscribe(new MongoDB.Driver.Core.Extensions.DiagnosticSources.DiagnosticsActivityEventSubscriber(new() { CaptureCommandText = true }));   // spans MongoDB у trace (Лаб. 05)
         Client = new MongoClient(settings);
         Database = Client.GetDatabase(o.DatabaseName);
     }

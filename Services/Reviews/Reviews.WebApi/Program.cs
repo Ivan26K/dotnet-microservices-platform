@@ -8,11 +8,8 @@ using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Host.UseSerilog((ctx, cfg) => cfg
-    .ReadFrom.Configuration(ctx.Configuration)
-    .Enrich.FromLogContext()
-    .Enrich.WithProperty("Service", "reviews-api")
-    .WriteTo.Console());
+// Лаб. 05: спільні налаштування платформи (Serilog, OpenTelemetry, health checks, service discovery, CorrelationId)
+builder.AddServiceDefaults();
 
 // DI — по методу розширення на кожен шар
 builder.Services.AddApplication(builder.Configuration);
@@ -29,6 +26,7 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(o => o.CustomSchemaIds(t => t.FullName!.Replace("+", ".")));
 
 var app = builder.Build();
+app.MapDefaultEndpoints();                 // CorrelationId, /health, /alive
 
 // Індекси + ідемпотентний сідінг при старті
 using (var scope = app.Services.CreateScope())

@@ -8,18 +8,11 @@ using Catalog.Dal.Repositories;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
-using Serilog.Events;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// --- Serilog: структуровані логи, Console sink, контекст запиту; SQL-команди EF Core на рівні Information
-builder.Host.UseSerilog((ctx, cfg) => cfg
-    .ReadFrom.Configuration(ctx.Configuration)
-    .MinimumLevel.Override("Microsoft.EntityFrameworkCore.Database.Command", LogEventLevel.Information)
-    .Enrich.FromLogContext()
-    .Enrich.WithProperty("Service", "catalog-api")
-    .WriteTo.Console(outputTemplate:
-        "[{Timestamp:HH:mm:ss} {Level:u3}] {SourceContext} {CorrelationId} {RequestPath} {Message:lj}{NewLine}{Exception}"));
+// --- Лаб. 05: спільні налаштування платформи (Serilog, OpenTelemetry, health checks, service discovery, CorrelationId)
+builder.AddServiceDefaults();
 
 // --- DAL: EF Core + Unit of Work (Scoped — один DbContext на запит)
 builder.Services.AddDbContext<CatalogDbContext>(o =>
@@ -53,6 +46,7 @@ builder.Services.AddSwaggerGen(o =>
 });
 
 var app = builder.Build();
+app.MapDefaultEndpoints();                 // CorrelationId, /health, /alive
 
 // --- Міграції + програмний сідінг (вимикається в production або через Seed:Enabled=false)
 using (var scope = app.Services.CreateScope())
@@ -63,15 +57,6 @@ using (var scope = app.Services.CreateScope())
         await DbInitializer.SeedAsync(db, app.Logger);
 }
 
-// CorrelationId: з заголовка X-Correlation-Id або traceId — у всі логи запиту
-app.Use(async (ctx, next) =>
-{
-    var correlationId = ctx.Request.Headers["X-Correlation-Id"].FirstOrDefault() ?? Activity.Current?.TraceId.ToString() ?? ctx.TraceIdentifier;
-    ctx.Response.Headers["X-Correlation-Id"] = correlationId;
-    using (Serilog.Context.LogContext.PushProperty("CorrelationId", correlationId))
-    using (Serilog.Context.LogContext.PushProperty("RequestPath", ctx.Request.Path.Value))
-        await next();
-});
 app.UseSerilogRequestLogging();
 app.UseExceptionHandler();
 app.UseStatusCodePages();

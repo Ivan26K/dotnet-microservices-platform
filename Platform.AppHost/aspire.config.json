@@ -1,5 +1,5 @@
 {
   "appHost": {
-    "path": "Orders.AppHost.csproj"
+    "path": "Platform.AppHost.csproj"
   }
 }

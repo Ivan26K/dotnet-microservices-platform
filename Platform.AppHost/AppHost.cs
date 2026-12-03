@@ -1,35 +1,39 @@
 var builder = DistributedApplication.CreateBuilder(args);
 
-// Один SQL Server у контейнері; дані зберігаються у volume між запусками.
-// Імена баз = імена рядків підключення в сервісах, тож код сервісів не змінюється.
-var sql = builder.AddSqlServer("sql")
-    .WithDataVolume("orders-sql-data")
+// AppHost — лише оркестрація (без бізнес-логіки): контейнери БД, сервіси, Aggregator, Gateway.
+// Ім'я ресурсу (orders-api, ...) — логічне ім'я для service discovery замість localhost:port.
+
+// --- Бази даних (Docker-контейнери з persistent volumes). Пароль SQL — параметр-секрет (user-secrets / Dashboard).
+var sqlPassword = builder.AddParameter("sql-password", secret: true);
+var sql = builder.AddSqlServer("sql", sqlPassword)
+    .WithDataVolume("platform-sql-data")
     .WithLifetime(ContainerLifetime.Persistent);
+var ordersDb  = sql.AddDatabase("OrdersDb");      // Лаб. 02
+var catalogDb = sql.AddDatabase("CatalogDb");     // Лаб. 03
 
-var ordersDb = sql.AddDatabase("OrdersDb");
-var catalogDb = sql.AddDatabase("CatalogDb");
-
-// Проєкт №1 — Orders (ADO.NET + Dapper)
-builder.AddDotnetProject("orders-api", "../Services/Orders/Orders.Api/Orders.Api.csproj")
-    .WithReference(ordersDb)
-    .WaitFor(ordersDb)
-    .WithExternalHttpEndpoints();
-
-// Проєкт №2 — Catalog (EF Core): міграції й сідінг застосовуються при старті
-builder.AddDotnetProject("catalog-api", "../Services/Catalog/Catalog.Api/Catalog.Api.csproj")
-    .WithReference(catalogDb)
-    .WaitFor(catalogDb)
-    .WithExternalHttpEndpoints();
-
-// Проєкт №3 — Reviews (Clean Architecture + CQRS, MongoDB): індекси й сідінг при старті
 var mongo = builder.AddMongoDB("mongo")
-    .WithDataVolume("reviews-mongo-data")
+    .WithDataVolume("platform-mongo-data")
     .WithLifetime(ContainerLifetime.Persistent);
-var reviewsDb = mongo.AddDatabase("ReviewsDb");
+var reviewsDb = mongo.AddDatabase("ReviewsDb");   // Лаб. 04
 
-builder.AddDotnetProject("reviews-api", "../Services/Reviews/Reviews.WebApi/Reviews.WebApi.csproj")
-    .WithReference(reviewsDb)
-    .WaitFor(reviewsDb)
+// --- Мікросервіси: рядки підключення приходять як ConnectionStrings:<ім'я бази>; WaitFor — не стартувати до готовності БД
+var orders = builder.AddDotnetProject("orders-api", "../Services/Orders/Orders.Api/Orders.Api.csproj")
+    .WithReference(ordersDb).WaitFor(ordersDb);
+var catalog = builder.AddDotnetProject("catalog-api", "../Services/Catalog/Catalog.Api/Catalog.Api.csproj")
+    .WithReference(catalogDb).WaitFor(catalogDb);
+var reviews = builder.AddDotnetProject("reviews-api", "../Services/Reviews/Reviews.WebApi/Reviews.WebApi.csproj")
+    .WithReference(reviewsDb).WaitFor(reviewsDb);
+
+// --- Aggregator: паралельно опитує три сервіси
+var aggregator = builder.AddDotnetProject("aggregator", "../Platform.Aggregator/Platform.Aggregator.csproj")
+    .WithReference(orders).WithReference(catalog).WithReference(reviews)
+    .WaitFor(orders).WaitFor(catalog).WaitFor(reviews);
+
+// --- Gateway (YARP): єдина точка входу на фіксованому порту 5000. Порядок: БД → сервіси → Aggregator → Gateway
+builder.AddDotnetProject("gateway", "../Platform.ApiGateway/Platform.ApiGateway.csproj")
+    .WithHttpEndpoint(port: 5000, name: "public")
+    .WithReference(orders).WithReference(catalog).WithReference(reviews).WithReference(aggregator)
+    .WaitFor(aggregator)
     .WithExternalHttpEndpoints();
 
 builder.Build().Run();

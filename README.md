@@ -239,3 +239,70 @@ dotnet test Services/Catalog/Catalog.Tests
 404; PUT з актуальною версією дає 200, повтор із застарілою дає 409; коментар 201; DELETE 204, повторний DELETE 404; пагінація
 (`totalCount`, `page`); рейтинг; `$text`-пошук. Повторний старт не дублює дані («inserted 0 reviews»).
 Модульні тести `Reviews.Tests`: 7/7.
+
+## Лаб. 05 — платформа на .NET Aspire: ServiceDefaults, YARP Gateway, Aggregator, OpenTelemetry
+
+**Структура рішення**
+
+```
+Platform.AppHost/          оркестрація (без бізнес-логіки): SQL Server + MongoDB у Docker, 3 сервіси, Aggregator, Gateway
+Platform.ServiceDefaults/  Serilog, OpenTelemetry, health checks, service discovery, resilience, CorrelationId
+Platform.ApiGateway/       YARP: єдина точка входу на http://localhost:5000
+Platform.Aggregator/       Aggregator Pattern: повна картка замовлення
+Services/Orders|Catalog|Reviews   мікросервіси з Лаб. 02–04
+```
+
+Залежності односпрямовані: AppHost посилається на всі проєкти, а сервіси, Gateway й Aggregator — лише на ServiceDefaults.
+
+**Запуск однією командою** (потрібен запущений Docker Desktop):
+
+```bash
+dotnet user-secrets --project Platform.AppHost set "Parameters:sql-password" "<свій пароль, ≥8 символів>"
+dotnet run --project Platform.AppHost --launch-profile http
+```
+
+Dashboard відкривається автоматично (посилання з токеном є в консолі). Порядок старту задано ланцюжками `WaitFor`: БД → orders/catalog/reviews → aggregator → gateway.
+
+**AppHost:** `AddParameter("sql-password", secret: true)`; `AddSqlServer(...).WithDataVolume()` з базами `OrdersDb` і `CatalogDb`; `AddMongoDB(...).WithDataVolume()` з базою `ReviewsDb`.
+Рядки підключення сервіси отримують як `ConnectionStrings:<ім'я бази>`, тож код читання конфігурації не змінювався, а резервні рядки в `appsettings.json` лишилися для запуску без Aspire.
+
+**Інтеграція сервісів з мінімальними змінами.** У Program.cs кожного сервісу власний `UseSerilog(...)` замінено на `builder.AddServiceDefaults()`, а після `Build()` додано `app.MapDefaultEndpoints()` (CorrelationId, `/health`, `/alive`).
+Бізнес-логіку не змінено. Єдиний виняток — Reviews: у `MongoDbContext` додано підписку `DiagnosticsActivityEventSubscriber`, щоб у trace з'являлися spans MongoDB.
+
+**ServiceDefaults**
+- Serilog як основний логер: `CompactJsonFormatter` у Console, `writeToProviders: true`, тож логи через провайдер OpenTelemetry потрапляють у Structured logs.
+- Enrichers у Serilog: `ServiceName`, `EnvironmentName`, `MachineName`, `ThreadId`, `TraceId`/`SpanId`. Мінімальний рівень — Debug у Development; шумні категорії (EF Core, HttpClient, Polly) відфільтровано.
+- OpenTelemetry: трасування ASP.NET Core, HttpClient, SqlClient (охоплює і Dapper, і EF Core), MongoDB, а також власні `ActivitySource`.
+- Метрики: ASP.NET Core, HttpClient, runtime. Експорт OTLP вмикається, якщо задано `OTEL_EXPORTER_OTLP_ENDPOINT`. Семплювання задає `ParentBased(TraceIdRatio)`: 100 % за замовчуванням, частка налаштовується через `Telemetry:SamplingRatio`.
+- `CorrelationIdMiddleware` бере `X-Correlation-Id` із запиту або генерує GUID. Він кладе значення в `LogContext`, у заголовок відповіді й у тег span, а також логує межі запиту.
+- `CorrelationIdHandler` передає той самий id у всі вихідні виклики HttpClient. Для кожного HttpClient також увімкнено `AddStandardResilienceHandler()` і service discovery.
+
+**API Gateway (YARP).** Маршрути `/api/orders`, `/api/customers` ведуть в orders-api; `/api/products`, `/api/categories` — у catalog-api; `/api/reviews` — у reviews-api; `/api/aggregator` — в aggregator (`Order: 1`, найвищий пріоритет).
+- Кластери задано логічними іменами (`http://orders-api`), адреси підставляє `AddServiceDiscoveryDestinationResolver()`. Для каталогу налаштовано `RoundRobin`.
+- Для маршрутів задано `ActivityTimeout`, `MaxRequestBodySize` і `Metadata` (Team, Version).
+- Окремий middleware логує метод, шлях, маршрут, кластер, адресу призначення, статус, розмір і тривалість, а помилки forwarder-а — з причиною.
+
+**Aggregator.** Typed HttpClients `OrdersClient`, `CatalogClient` і `ReviewsClient` працюють з адресами `https+http://<ресурс>`. Ендпоінт `GET /api/aggregator/orders/{id}/full`:
+- спершу завантажує замовлення (якщо його немає — 404);
+- потім паралельно, через `Task.WhenAll`, опитує catalog-api і reviews-api;
+- кожен виклик загорнуто в `SafeAsync`: якщо сервіс недоступний, відповідь містить решту даних і пункт у `warnings`, а не 500.
+
+Таймаути Aggregator короткі (спроба 2 с, загалом 5 с), щоб сервіс, який завис, не тримав запит 30 с. JSON віддається в camelCase без null-полів. Власний span `AggregateFullOrder` має теги `order.id` і `aggregation.partial`.
+
+**Перевірено (end-to-end через Gateway, порт 5000)**
+
+| Запит | Результат |
+|---|---|
+| `GET /api/orders/1`, `/api/products?page=1`, `/api/reviews`, `/api/customers/1` | 200 + `X-Correlation-Id` |
+| запит із власним `X-Correlation-Id: test-123` | той самий id у відповіді |
+| `POST /api/reviews` через Gateway | 201 |
+| `GET /api/aggregator/orders/1/full` | 200: замовлення + дані каталогу + рейтинг і останні відгуки по кожній позиції |
+| `GET /api/aggregator/orders/99999/full` | 404 ProblemDetails |
+| reviews-api зупинено → `GET /api/aggregator/orders/1/full` | 200 за ~5 с, `"warnings": ["reviews-api is unavailable"]`, позиції без блоку `reviews` |
+| `GET /health` | `Healthy` |
+
+У Dashboard → Structured logs фільтр `CorrelationId = <id>` показує один ланцюжок записів:
+gateway («Generated/Request started», «route aggregator → …: 200 in N ms») → aggregator («Calling orders-api…», «catalog-api responded in 32 ms», «reviews-api responded in 95 ms») → orders-api → catalog-api.
+У Traces trace `gateway: GET /api/aggregator/{**catch-all}` містить spans aggregator, HTTP-викликів, SQL і MongoDB.
+
+> Примітка про дані: `productId` у замовленнях відповідає ідентифікатору товару в каталозі (`CatalogId` у `db/p1/seed.sql`); Aggregator зіставляє позиції замовлення з товарами каталогу й відгуками саме за ним.
