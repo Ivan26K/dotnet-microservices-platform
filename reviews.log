@@ -1,0 +1,29 @@
+[18:28:47 INF] MongoDB indexes ensured
+[18:28:48 INF] Reviews seed: inserted 6 reviews and 3 users
+[18:28:48 INF] Now listening on: http://localhost:5100
+[18:28:48 INF] Application started. Press Ctrl+C to shut down.
+[18:28:48 INF] Hosting environment: Production
+[18:28:48 INF] Content root path: O:\Services\Reviews\Reviews.WebApi
+[18:28:49 WRN] You do not have a valid license key for the Lucky Penny software MediatR. This is allowed for development and testing scenarios. If you are running in production you are required to have a licensed version. Please visit https://luckypennysoftware.com to obtain a valid license.
+[18:28:49 INF] Handling GetReviewsListQuery {"ProductId": null, "MinRating": null, "AuthorId": null, "SortBy": "createdAt", "SortDir": "desc", "Page": 1, "PageSize": 10, "$type": "GetReviewsListQuery"}
+[18:28:49 INF] Handled GetReviewsListQuery
+[18:28:49 INF] HTTP GET /api/reviews responded 200 in 337.7094 ms
+[18:28:49 INF] Handling GetReviewsListQuery {"ProductId": 1, "MinRating": null, "AuthorId": null, "SortBy": "rating", "SortDir": "desc", "Page": 1, "PageSize": 2, "$type": "GetReviewsListQuery"}
+[18:28:49 INF] Handled GetReviewsListQuery
+[18:28:49 INF] HTTP GET /api/reviews responded 200 in 26.7555 ms
+[18:28:49 INF] Handling GetReviewsListQuery {"ProductId": null, "MinRating": null, "AuthorId": null, "SortBy": "createdAt", "SortDir": "desc", "Page": 2, "PageSize": 2, "$type": "GetReviewsListQuery"}
+[18:28:49 INF] Handled GetReviewsListQuery
+[18:28:49 INF] HTTP GET /api/reviews responded 200 in 13.7895 ms
+[18:28:49 INF] Handling SearchReviewsQuery {"Text": "battery", "Limit": 20, "$type": "SearchReviewsQuery"}
+[18:28:49 INF] Handled SearchReviewsQuery
+[18:28:49 INF] HTTP GET /api/reviews/search responded 200 in 25.6786 ms
+[18:28:50 INF] Handling CreateReviewCommand {"ProductId": 3, "ProductName": "Keyboard", "ProductPrice": 1200, "AuthorId": "customer-9", "AuthorName": "Test", "Rating": 4, "Text": "ok keyboard", "Pros": null, "$type": "CreateReviewCommand"}
+[18:28:50 WRN] You do not have a valid license key for the Lucky Penny software AutoMapper. This is allowed for development and testing scenarios. If you are running in production you are required to have a licensed version. Please visit https://luckypennysoftware.com to obtain a valid license.
+[18:28:50 INF] Handled CreateReviewCommand
+[18:28:50 INF] HTTP POST /api/reviews responded 201 in 279.0681 ms
+[18:28:50 INF] Handling AddCommentCommand {"ReviewId": "6b1198c2032fa477a055cb98", "AuthorId": "customer-1", "AuthorName": "Ivan", "Text": "nice", "$type": "AddCommentCommand"}
+[18:28:50 INF] Handled AddCommentCommand
+[18:28:50 INF] HTTP POST /api/reviews/6b1198c2032fa477a055cb98/comments responded 201 in 92.3219 ms
+[18:28:50 INF] Handling GetReviewByIdQuery {"Id": "6b1198c2032fa477a055cb98", "$type": "GetReviewByIdQuery"}
+[18:28:50 INF] Handled GetReviewByIdQuery
+[18:28:50 INF] HTTP GET /api/reviews/6b1198c2032fa477a055cb98 responded 200 in 44.7186 ms

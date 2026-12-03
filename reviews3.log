@@ -1,0 +1,13 @@
+[18:29:07 INF] MongoDB indexes ensured
+[18:29:07 INF] Reviews seed: inserted 0 reviews and 0 users
+[18:29:07 INF] Now listening on: http://localhost:5100
+[18:29:07 INF] Application started. Press Ctrl+C to shut down.
+[18:29:07 INF] Hosting environment: Production
+[18:29:07 INF] Content root path: O:\Services\Reviews\Reviews.WebApi
+[18:29:08 WRN] You do not have a valid license key for the Lucky Penny software MediatR. This is allowed for development and testing scenarios. If you are running in production you are required to have a licensed version. Please visit https://luckypennysoftware.com to obtain a valid license.
+[18:29:08 INF] Handling GetReviewsListQuery {"ProductId": null, "MinRating": null, "AuthorId": null, "SortBy": "createdAt", "SortDir": "desc", "Page": 1, "PageSize": 10, "$type": "GetReviewsListQuery"}
+[18:29:08 INF] Handled GetReviewsListQuery
+[18:29:09 INF] HTTP GET /api/reviews responded 200 in 629.9096 ms
+[18:29:09 INF] Handling SearchReviewsQuery {"Text": "Lenovo", "Limit": 20, "$type": "SearchReviewsQuery"}
+[18:29:09 INF] Handled SearchReviewsQuery
+[18:29:09 INF] HTTP GET /api/reviews/search responded 200 in 113.9705 ms

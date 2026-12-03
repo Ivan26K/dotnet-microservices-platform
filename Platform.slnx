@@ -1,0 +1,28 @@
+<Solution>
+  <Folder Name="/Services/" />
+  <Folder Name="/Services/Catalog/">
+    <Project Path="Services/Catalog/Catalog.Api/Catalog.Api.csproj" />
+    <Project Path="Services/Catalog/Catalog.Bll/Catalog.Bll.csproj" />
+    <Project Path="Services/Catalog/Catalog.Dal/Catalog.Dal.csproj" />
+    <Project Path="Services/Catalog/Catalog.Domain/Catalog.Domain.csproj" />
+    <Project Path="Services/Catalog/Catalog.Tests/Catalog.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Services/Orders/">
+    <Project Path="Services/Orders/Orders.Api/Orders.Api.csproj" />
+    <Project Path="Services/Orders/Orders.Bll/Orders.Bll.csproj" />
+    <Project Path="Services/Orders/Orders.Dal/Orders.Dal.csproj" />
+    <Project Path="Services/Orders/Orders.Domain/Orders.Domain.csproj" />
+    <Project Path="Services/Orders/Orders.Tests/Orders.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Services/Reviews/">
+    <Project Path="Services/Reviews/Reviews.Application/Reviews.Application.csproj" />
+    <Project Path="Services/Reviews/Reviews.Domain/Reviews.Domain.csproj" />
+    <Project Path="Services/Reviews/Reviews.Infrastructure/Reviews.Infrastructure.csproj" />
+    <Project Path="Services/Reviews/Reviews.Tests/Reviews.Tests.csproj" />
+    <Project Path="Services/Reviews/Reviews.WebApi/Reviews.WebApi.csproj" />
+  </Folder>
+  <Project Path="Platform.Aggregator/Platform.Aggregator.csproj" />
+  <Project Path="Platform.ApiGateway/Platform.ApiGateway.csproj" />
+  <Project Path="Platform.AppHost/Platform.AppHost.csproj" />
+  <Project Path="Platform.ServiceDefaults/Platform.ServiceDefaults.csproj" />
+</Solution>

@@ -1,0 +1,29 @@
+syntax = "proto3";
+
+option csharp_namespace = "Catalog.Grpc";
+
+package catalog;
+
+// Читання даних каталогу для внутрішніх сервісів (Aggregator). Номери полів після публікації не змінюються.
+service CatalogService {
+  // Картка товару; NotFound, якщо товару немає; InvalidArgument для id <= 0.
+  rpc GetProduct (GetProductRequest) returns (ProductReply);
+  // Кілька товарів за id; відсутні просто не потрапляють у відповідь.
+  rpc GetProductsByIds (GetProductsByIdsRequest) returns (ProductsReply);
+}
+
+message GetProductRequest { int32 id = 1; }
+
+message GetProductsByIdsRequest { repeated int32 ids = 1; }
+
+message ProductReply {
+  int32 id = 1;
+  string name = 2;
+  string sku = 3;
+  double price = 4;            // для грошей у production краще окремий Money { units, nanos }
+  int32 available_stock = 5;
+  string category = 6;
+  string brand = 7;            // порожній рядок, якщо бренду немає
+}
+
+message ProductsReply { repeated ProductReply products = 1; }
