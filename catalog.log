@@ -1,0 +1,319 @@
+[18:12:04 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (608ms) [Parameters=[], CommandType='Text', CommandTimeout='60']
+CREATE DATABASE [CatalogDb];
+[18:12:04 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (347ms) [Parameters=[], CommandType='Text', CommandTimeout='60']
+IF SERVERPROPERTY('EngineEdition') <> 5
+BEGIN
+    ALTER DATABASE [CatalogDb] SET READ_COMMITTED_SNAPSHOT ON;
+END;
+[18:12:04 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (18ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+SELECT 1
+[18:12:04 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (81ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+DECLARE @result int;
+EXEC @result = sp_getapplock @Resource = '__EFMigrationsLock', @LockOwner = 'Session', @LockMode = 'Exclusive';
+SELECT @result
+[18:12:05 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (47ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+IF OBJECT_ID(N'[__EFMigrationsHistory]') IS NULL
+BEGIN
+    CREATE TABLE [__EFMigrationsHistory] (
+        [MigrationId] nvarchar(150) NOT NULL,
+        [ProductVersion] nvarchar(32) NOT NULL,
+        CONSTRAINT [PK___EFMigrationsHistory] PRIMARY KEY ([MigrationId])
+    );
+END;
+[18:12:05 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (3ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+SELECT 1
+[18:12:05 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (5ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+SELECT OBJECT_ID(N'[__EFMigrationsHistory]');
+[18:12:05 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (47ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+SELECT [MigrationId], [ProductVersion]
+FROM [__EFMigrationsHistory]
+ORDER BY [MigrationId];
+[18:12:05 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (7ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+CREATE TABLE [Brands] (
+    [Id] int NOT NULL IDENTITY,
+    [Name] nvarchar(100) NOT NULL,
+    CONSTRAINT [PK_Brands] PRIMARY KEY ([Id])
+);
+[18:12:05 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (7ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+CREATE TABLE [Categories] (
+    [Id] int NOT NULL IDENTITY,
+    [Name] nvarchar(100) NOT NULL,
+    [Slug] nvarchar(100) NOT NULL,
+    CONSTRAINT [PK_Categories] PRIMARY KEY ([Id])
+);
+[18:12:05 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (11ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+CREATE TABLE [Tags] (
+    [Id] int NOT NULL IDENTITY,
+    [Name] nvarchar(50) NOT NULL,
+    CONSTRAINT [PK_Tags] PRIMARY KEY ([Id])
+);
+[18:12:05 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (12ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+CREATE TABLE [Products] (
+    [Id] int NOT NULL IDENTITY,
+    [Sku] nvarchar(50) NOT NULL,
+    [Name] nvarchar(200) NOT NULL,
+    [Price] decimal(18,2) NOT NULL,
+    [AvailableStock] int NOT NULL,
+    [CategoryId] int NOT NULL,
+    [BrandId] int NULL,
+    [CreatedAt] datetime2 NOT NULL DEFAULT (SYSUTCDATETIME()),
+    CONSTRAINT [PK_Products] PRIMARY KEY ([Id]),
+    CONSTRAINT [CK_Products_Price] CHECK ([Price] > 0),
+    CONSTRAINT [CK_Products_Stock] CHECK ([AvailableStock] >= 0),
+    CONSTRAINT [FK_Products_Brands_BrandId] FOREIGN KEY ([BrandId]) REFERENCES [Brands] ([Id]) ON DELETE SET NULL,
+    CONSTRAINT [FK_Products_Categories_CategoryId] FOREIGN KEY ([CategoryId]) REFERENCES [Categories] ([Id]) ON DELETE NO ACTION
+);
+[18:12:05 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (10ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+CREATE TABLE [ProductDetails] (
+    [ProductId] int NOT NULL,
+    [Description] nvarchar(2000) NOT NULL,
+    [WeightGrams] int NULL,
+    [WarrantyMonths] int NOT NULL DEFAULT 12,
+    CONSTRAINT [PK_ProductDetails] PRIMARY KEY ([ProductId]),
+    CONSTRAINT [CK_ProductDetails_Warranty] CHECK ([WarrantyMonths] BETWEEN 0 AND 120),
+    CONSTRAINT [FK_ProductDetails_Products_ProductId] FOREIGN KEY ([ProductId]) REFERENCES [Products] ([Id]) ON DELETE CASCADE
+);
+[18:12:05 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (10ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+CREATE TABLE [ProductTags] (
+    [ProductId] int NOT NULL,
+    [TagId] int NOT NULL,
+    [AddedAt] datetime2 NOT NULL DEFAULT (SYSUTCDATETIME()),
+    CONSTRAINT [PK_ProductTags] PRIMARY KEY ([ProductId], [TagId]),
+    CONSTRAINT [FK_ProductTags_Products_ProductId] FOREIGN KEY ([ProductId]) REFERENCES [Products] ([Id]) ON DELETE CASCADE,
+    CONSTRAINT [FK_ProductTags_Tags_TagId] FOREIGN KEY ([TagId]) REFERENCES [Tags] ([Id]) ON DELETE CASCADE
+);
+[18:12:05 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (53ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+IF EXISTS (SELECT * FROM [sys].[identity_columns] WHERE [name] IN (N'Id', N'Name') AND [object_id] = OBJECT_ID(N'[Brands]'))
+    SET IDENTITY_INSERT [Brands] ON;
+INSERT INTO [Brands] ([Id], [Name])
+VALUES (1, N'Lenovo'),
+(2, N'Logitech'),
+(3, N'Dell');
+IF EXISTS (SELECT * FROM [sys].[identity_columns] WHERE [name] IN (N'Id', N'Name') AND [object_id] = OBJECT_ID(N'[Brands]'))
+    SET IDENTITY_INSERT [Brands] OFF;
+[18:12:05 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (12ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+IF EXISTS (SELECT * FROM [sys].[identity_columns] WHERE [name] IN (N'Id', N'Name', N'Slug') AND [object_id] = OBJECT_ID(N'[Categories]'))
+    SET IDENTITY_INSERT [Categories] ON;
+INSERT INTO [Categories] ([Id], [Name], [Slug])
+VALUES (1, N'Ноутбуки', N'laptops'),
+(2, N'Периферія', N'peripherals'),
+(3, N'Монітори', N'monitors');
+IF EXISTS (SELECT * FROM [sys].[identity_columns] WHERE [name] IN (N'Id', N'Name', N'Slug') AND [object_id] = OBJECT_ID(N'[Categories]'))
+    SET IDENTITY_INSERT [Categories] OFF;
+[18:12:05 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (13ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+IF EXISTS (SELECT * FROM [sys].[identity_columns] WHERE [name] IN (N'Id', N'Name') AND [object_id] = OBJECT_ID(N'[Tags]'))
+    SET IDENTITY_INSERT [Tags] ON;
+INSERT INTO [Tags] ([Id], [Name])
+VALUES (1, N'new'),
+(2, N'sale'),
+(3, N'gaming');
+IF EXISTS (SELECT * FROM [sys].[identity_columns] WHERE [name] IN (N'Id', N'Name') AND [object_id] = OBJECT_ID(N'[Tags]'))
+    SET IDENTITY_INSERT [Tags] OFF;
+[18:12:05 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (55ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+CREATE UNIQUE INDEX [IX_Brands_Name] ON [Brands] ([Name]);
+[18:12:05 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (8ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+CREATE UNIQUE INDEX [IX_Categories_Name] ON [Categories] ([Name]);
+[18:12:05 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (7ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+CREATE UNIQUE INDEX [IX_Categories_Slug] ON [Categories] ([Slug]);
+[18:12:05 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (5ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+CREATE INDEX [IX_Products_BrandId] ON [Products] ([BrandId]);
+[18:12:05 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (5ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+CREATE INDEX [IX_Products_CategoryId_Price] ON [Products] ([CategoryId], [Price]);
+[18:12:05 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (7ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+CREATE INDEX [IX_Products_Name] ON [Products] ([Name]);
+[18:12:05 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (7ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+CREATE UNIQUE INDEX [IX_Products_Sku] ON [Products] ([Sku]);
+[18:12:05 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (5ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+CREATE INDEX [IX_ProductTags_TagId_AddedAt] ON [ProductTags] ([TagId], [AddedAt]);
+[18:12:05 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (9ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+CREATE UNIQUE INDEX [IX_Tags_Name] ON [Tags] ([Name]);
+[18:12:05 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (6ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+VALUES (N'20261203161013_InitialCreate', N'10.0.15');
+[18:12:05 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (12ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+DECLARE @result int;
+EXEC @result = sp_releaseapplock @Resource = '__EFMigrationsLock', @LockOwner = 'Session';
+SELECT @result
+[18:12:06 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (5ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+SELECT [p].[Sku]
+FROM [Products] AS [p]
+[18:12:06 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (114ms) [Parameters=[@p0='?' (DbType = Int32), @p1='?' (DbType = Int32), @p2='?' (DbType = Int32), @p3='?' (DbType = DateTime2), @p4='?' (Size = 200), @p5='?' (Precision = 18) (Scale = 2) (DbType = Decimal), @p6='?' (Size = 50), @p7='?' (DbType = Int32), @p8='?' (DbType = Int32), @p9='?' (DbType = Int32), @p10='?' (DbType = DateTime2), @p11='?' (Size = 200), @p12='?' (Precision = 18) (Scale = 2) (DbType = Decimal), @p13='?' (Size = 50), @p14='?' (DbType = Int32), @p15='?' (DbType = Int32), @p16='?' (DbType = Int32), @p17='?' (DbType = DateTime2), @p18='?' (Size = 200), @p19='?' (Precision = 18) (Scale = 2) (DbType = Decimal), @p20='?' (Size = 50), @p21='?' (DbType = Int32), @p22='?' (DbType = Int32), @p23='?' (DbType = Int32), @p24='?' (DbType = DateTime2), @p25='?' (Size = 200), @p26='?' (Precision = 18) (Scale = 2) (DbType = Decimal), @p27='?' (Size = 50), @p28='?' (DbType = Int32), @p29='?' (DbType = Int32), @p30='?' (DbType = Int32), @p31='?' (DbType = DateTime2), @p32='?' (Size = 200), @p33='?' (Precision = 18) (Scale = 2) (DbType = Decimal), @p34='?' (Size = 50), @p35='?' (DbType = Int32), @p36='?' (DbType = Int32), @p37='?' (DbType = Int32), @p38='?' (DbType = DateTime2), @p39='?' (Size = 200), @p40='?' (Precision = 18) (Scale = 2) (DbType = Decimal), @p41='?' (Size = 50), @p42='?' (DbType = Int32), @p43='?' (DbType = Int32), @p44='?' (DbType = Int32), @p45='?' (DbType = DateTime2), @p46='?' (Size = 200), @p47='?' (Precision = 18) (Scale = 2) (DbType = Decimal), @p48='?' (Size = 50), @p49='?' (DbType = Int32), @p50='?' (DbType = Int32), @p51='?' (DbType = Int32), @p52='?' (DbType = DateTime2), @p53='?' (Size = 200), @p54='?' (Precision = 18) (Scale = 2) (DbType = Decimal), @p55='?' (Size = 50), @p56='?' (DbType = Int32), @p57='?' (DbType = Int32), @p58='?' (DbType = Int32), @p59='?' (DbType = DateTime2), @p60='?' (Size = 200), @p61='?' (Precision = 18) (Scale = 2) (DbType = Decimal), @p62='?' (Size = 50), @p63='?' (DbType = Int32), @p64='?' (DbType = Int32), @p65='?' (DbType = Int32), @p66='?' (DbType = DateTime2), @p67='?' (Size = 200), @p68='?' (Precision = 18) (Scale = 2) (DbType = Decimal), @p69='?' (Size = 50), @p70='?' (DbType = Int32), @p71='?' (DbType = Int32), @p72='?' (DbType = Int32), @p73='?' (DbType = DateTime2), @p74='?' (Size = 200), @p75='?' (Precision = 18) (Scale = 2) (DbType = Decimal), @p76='?' (Size = 50), @p77='?' (DbType = Int32), @p78='?' (DbType = Int32), @p79='?' (DbType = Int32), @p80='?' (DbType = DateTime2), @p81='?' (Size = 200), @p82='?' (Precision = 18) (Scale = 2) (DbType = Decimal), @p83='?' (Size = 50)], CommandType='Text', CommandTimeout='30']
+SET IMPLICIT_TRANSACTIONS OFF;
+SET NOCOUNT ON;
+MERGE [Products] USING (
+VALUES (@p0, @p1, @p2, @p3, @p4, @p5, @p6, 0),
+(@p7, @p8, @p9, @p10, @p11, @p12, @p13, 1),
+(@p14, @p15, @p16, @p17, @p18, @p19, @p20, 2),
+(@p21, @p22, @p23, @p24, @p25, @p26, @p27, 3),
+(@p28, @p29, @p30, @p31, @p32, @p33, @p34, 4),
+(@p35, @p36, @p37, @p38, @p39, @p40, @p41, 5),
+(@p42, @p43, @p44, @p45, @p46, @p47, @p48, 6),
+(@p49, @p50, @p51, @p52, @p53, @p54, @p55, 7),
+(@p56, @p57, @p58, @p59, @p60, @p61, @p62, 8),
+(@p63, @p64, @p65, @p66, @p67, @p68, @p69, 9),
+(@p70, @p71, @p72, @p73, @p74, @p75, @p76, 10),
+(@p77, @p78, @p79, @p80, @p81, @p82, @p83, 11)) AS i ([AvailableStock], [BrandId], [CategoryId], [CreatedAt], [Name], [Price], [Sku], _Position) ON 1=0
+WHEN NOT MATCHED THEN
+INSERT ([AvailableStock], [BrandId], [CategoryId], [CreatedAt], [Name], [Price], [Sku])
+VALUES (i.[AvailableStock], i.[BrandId], i.[CategoryId], i.[CreatedAt], i.[Name], i.[Price], i.[Sku])
+OUTPUT INSERTED.[Id], i._Position;
+[18:12:06 INF] Microsoft.EntityFrameworkCore.Database.Command   Executed DbCommand (33ms) [Parameters=[@p84='?' (DbType = Int32), @p85='?' (Size = 2000), @p86='?' (DbType = Int32), @p87='?' (DbType = Int32), @p88='?' (DbType = Int32), @p89='?' (DbType = Int32), @p90='?' (DbType = DateTime2), @p91='?' (DbType = Int32), @p92='?' (DbType = Int32), @p93='?' (DbType = DateTime2), @p94='?' (DbType = Int32), @p95='?' (DbType = Int32), @p96='?' (DbType = DateTime2), @p97='?' (DbType = Int32), @p98='?' (DbType = Int32), @p99='?' (DbType = DateTime2), @p100='?' (DbType = Int32), @p101='?' (DbType = Int32), @p102='?' (DbType = DateTime2), @p103='?' (DbType = Int32), @p104='?' (DbType = Int32), @p105='?' (DbType = DateTime2), @p106='?' (DbType = Int32), @p107='?' (DbType = Int32), @p108='?' (DbType = DateTime2), @p109='?' (DbType = Int32), @p110='?' (DbType = Int32), @p111='?' (DbType = DateTime2), @p112='?' (DbType = Int32), @p113='?' (DbType = Int32), @p114='?' (DbType = DateTime2), @p115='?' (DbType = Int32), @p116='?' (DbType = Int32), @p117='?' (DbType = DateTime2), @p118='?' (DbType = Int32), @p119='?' (DbType = Int32), @p120='?' (DbType = DateTime2), @p121='?' (DbType = Int32), @p122='?' (DbType = Int32), @p123='?' (DbType = DateTime2)], CommandType='Text', CommandTimeout='30']
+SET NOCOUNT ON;
+INSERT INTO [ProductDetails] ([ProductId], [Description], [WarrantyMonths], [WeightGrams])
+VALUES (@p84, @p85, @p86, @p87);
+INSERT INTO [ProductTags] ([ProductId], [TagId], [AddedAt])
+VALUES (@p88, @p89, @p90),
+(@p91, @p92, @p93),
+(@p94, @p95, @p96),
+(@p97, @p98, @p99),
+(@p100, @p101, @p102),
+(@p103, @p104, @p105),
+(@p106, @p107, @p108),
+(@p109, @p110, @p111),
+(@p112, @p113, @p114),
+(@p115, @p116, @p117),
+(@p118, @p119, @p120),
+(@p121, @p122, @p123);
+[18:12:06 INF] Catalog.Api   Catalog seed: added 12 products (0 already existed)
+[18:12:07 INF] Microsoft.Hosting.Lifetime   Now listening on: http://localhost:5090
+[18:12:07 INF] Microsoft.Hosting.Lifetime   Application started. Press Ctrl+C to shut down.
+[18:12:07 INF] Microsoft.Hosting.Lifetime   Hosting environment: Production
+[18:12:07 INF] Microsoft.Hosting.Lifetime   Content root path: O:\Services\Catalog\Catalog.Api
+[18:12:08 WRN] LuckyPennySoftware.AutoMapper.License 2ebb4b913268b929457de2d0c1bdd28a /api/categories You do not have a valid license key for the Lucky Penny software AutoMapper. This is allowed for development and testing scenarios. If you are running in production you are required to have a licensed version. Please visit https://luckypennysoftware.com to obtain a valid license.
+[18:12:08 INF] Microsoft.EntityFrameworkCore.Database.Command 2ebb4b913268b929457de2d0c1bdd28a /api/categories Executed DbCommand (6ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+SELECT [c].[Id], [c].[Name], [c].[Slug]
+FROM [Categories] AS [c]
+[18:12:08 INF] Serilog.AspNetCore.RequestLoggingMiddleware 2ebb4b913268b929457de2d0c1bdd28a /api/categories HTTP GET /api/categories responded 200 in 937.2759 ms
+[18:12:09 INF] Microsoft.EntityFrameworkCore.Database.Command 9a585f607c6526470f7487a98f51f8d3 /api/products Executed DbCommand (7ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+SELECT COUNT(*)
+FROM [Products] AS [p]
+[18:12:09 INF] Microsoft.EntityFrameworkCore.Database.Command 9a585f607c6526470f7487a98f51f8d3 /api/products Executed DbCommand (53ms) [Parameters=[@p='?' (DbType = Int32)], CommandType='Text', CommandTimeout='30']
+SELECT [p0].[Id], [p0].[AvailableStock], [p0].[BrandId], [p0].[CategoryId], [p0].[CreatedAt], [p0].[Name], [p0].[Price], [p0].[Sku], [c].[Id], [c].[Name], [c].[Slug], [b].[Id], [b].[Name]
+FROM (
+    SELECT [p].[Id], [p].[AvailableStock], [p].[BrandId], [p].[CategoryId], [p].[CreatedAt], [p].[Name], [p].[Price], [p].[Sku]
+    FROM [Products] AS [p]
+    ORDER BY [p].[Name], [p].[Id]
+    OFFSET @p ROWS FETCH NEXT @p ROWS ONLY
+) AS [p0]
+INNER JOIN [Categories] AS [c] ON [p0].[CategoryId] = [c].[Id]
+LEFT JOIN [Brands] AS [b] ON [p0].[BrandId] = [b].[Id]
+ORDER BY [p0].[Name], [p0].[Id]
+[18:12:09 INF] Serilog.AspNetCore.RequestLoggingMiddleware 9a585f607c6526470f7487a98f51f8d3 /api/products HTTP GET /api/products responded 200 in 1068.3687 ms
+[18:12:10 INF] Microsoft.EntityFrameworkCore.Database.Command f6e09501a7241db09f20d80c149e983c /api/products Executed DbCommand (4ms) [Parameters=[@q_CategoryId='?' (DbType = Int32)], CommandType='Text', CommandTimeout='30']
+SELECT COUNT(*)
+FROM [Products] AS [p]
+WHERE [p].[CategoryId] = @q_CategoryId
+[18:12:10 INF] Microsoft.EntityFrameworkCore.Database.Command f6e09501a7241db09f20d80c149e983c /api/products Executed DbCommand (7ms) [Parameters=[@p='?' (DbType = Int32), @q_CategoryId='?' (DbType = Int32)], CommandType='Text', CommandTimeout='30']
+SELECT [p0].[Id], [p0].[AvailableStock], [p0].[BrandId], [p0].[CategoryId], [p0].[CreatedAt], [p0].[Name], [p0].[Price], [p0].[Sku], [c].[Id], [c].[Name], [c].[Slug], [b].[Id], [b].[Name]
+FROM (
+    SELECT TOP(@p) [p].[Id], [p].[AvailableStock], [p].[BrandId], [p].[CategoryId], [p].[CreatedAt], [p].[Name], [p].[Price], [p].[Sku]
+    FROM [Products] AS [p]
+    WHERE [p].[CategoryId] = @q_CategoryId
+    ORDER BY [p].[Price] DESC, [p].[Id]
+) AS [p0]
+INNER JOIN [Categories] AS [c] ON [p0].[CategoryId] = [c].[Id]
+LEFT JOIN [Brands] AS [b] ON [p0].[BrandId] = [b].[Id]
+ORDER BY [p0].[Price] DESC, [p0].[Id]
+[18:12:10 INF] Serilog.AspNetCore.RequestLoggingMiddleware f6e09501a7241db09f20d80c149e983c /api/products HTTP GET /api/products responded 200 in 85.0174 ms
+[18:12:10 INF] Serilog.AspNetCore.RequestLoggingMiddleware a0d0de894d8995a9ec779b1fce03275d /api/products HTTP GET /api/products responded 400 in 60.8892 ms
+[18:12:10 INF] Serilog.AspNetCore.RequestLoggingMiddleware 27f6ebd5fcab74a8fb30ca9f6d7fc7a4 /api/products HTTP POST /api/products responded 400 in 137.9778 ms
+[18:12:10 INF] Serilog.AspNetCore.RequestLoggingMiddleware 03a7e3aca5ecb5b28ecb4a39b8472b89 /api/products HTTP POST /api/products responded 400 in 16.0589 ms
+[18:12:10 INF] Serilog.AspNetCore.RequestLoggingMiddleware b6b501619a34e11e1b7f58df0eeb34b4 /api/products HTTP POST /api/products responded 400 in 4.3304 ms
+[18:12:11 INF] Microsoft.EntityFrameworkCore.Database.Command 829663aaa75b7e1898456ececba7b4f3 /api/products/9999 Executed DbCommand (71ms) [Parameters=[@id='?' (DbType = Int32)], CommandType='Text', CommandTimeout='30']
+SELECT [s].[Id], [s].[AvailableStock], [s].[BrandId], [s].[CategoryId], [s].[CreatedAt], [s].[Name], [s].[Price], [s].[Sku], [s].[ProductId], [s].[Description], [s].[WarrantyMonths], [s].[WeightGrams], [s].[Id0], [s].[Name0], [s].[Slug], [s].[Id1], [s].[Name1], [s0].[ProductId], [s0].[TagId], [s0].[AddedAt], [s0].[Id], [s0].[Name]
+FROM (
+    SELECT TOP(1) [p].[Id], [p].[AvailableStock], [p].[BrandId], [p].[CategoryId], [p].[CreatedAt], [p].[Name], [p].[Price], [p].[Sku], [p0].[ProductId], [p0].[Description], [p0].[WarrantyMonths], [p0].[WeightGrams], [c].[Id] AS [Id0], [c].[Name] AS [Name0], [c].[Slug], [b].[Id] AS [Id1], [b].[Name] AS [Name1]
+    FROM [Products] AS [p]
+    LEFT JOIN [ProductDetails] AS [p0] ON [p].[Id] = [p0].[ProductId]
+    INNER JOIN [Categories] AS [c] ON [p].[CategoryId] = [c].[Id]
+    LEFT JOIN [Brands] AS [b] ON [p].[BrandId] = [b].[Id]
+    WHERE [p].[Id] = @id
+) AS [s]
+LEFT JOIN (
+    SELECT [p1].[ProductId], [p1].[TagId], [p1].[AddedAt], [t].[Id], [t].[Name]
+    FROM [ProductTags] AS [p1]
+    INNER JOIN [Tags] AS [t] ON [p1].[TagId] = [t].[Id]
+) AS [s0] ON [s].[Id] = [s0].[ProductId]
+ORDER BY [s].[Id], [s].[ProductId], [s].[Id0], [s].[Id1], [s0].[ProductId], [s0].[TagId]
+[18:12:11 WRN] Catalog.Api.Infrastructure.GlobalExceptionHandler 829663aaa75b7e1898456ececba7b4f3 /api/products/9999 Request GET /api/products/9999 → 404: Product '9999' не знайдено
+[18:12:11 INF] Serilog.AspNetCore.RequestLoggingMiddleware 829663aaa75b7e1898456ececba7b4f3 /api/products/9999 HTTP GET /api/products/9999 responded 404 in 304.8124 ms
+[18:12:11 INF] Microsoft.EntityFrameworkCore.Database.Command 97ba1566c8ed60ef31e96dcd213a855d /api/products/1/stock/remove Executed DbCommand (4ms) [Parameters=[@p='?' (DbType = Int32)], CommandType='Text', CommandTimeout='30']
+SELECT TOP(1) [p].[Id], [p].[AvailableStock], [p].[BrandId], [p].[CategoryId], [p].[CreatedAt], [p].[Name], [p].[Price], [p].[Sku]
+FROM [Products] AS [p]
+WHERE [p].[Id] = @p
+[18:12:11 WRN] Catalog.Api.Infrastructure.GlobalExceptionHandler 97ba1566c8ed60ef31e96dcd213a855d /api/products/1/stock/remove Request POST /api/products/1/stock/remove → 409: Доступно лише 10 од.
+[18:12:11 INF] Serilog.AspNetCore.RequestLoggingMiddleware 97ba1566c8ed60ef31e96dcd213a855d /api/products/1/stock/remove HTTP POST /api/products/1/stock/remove responded 409 in 83.0774 ms
+[18:12:11 INF] Microsoft.EntityFrameworkCore.Database.Command 2395a59461e9dfab3ceb3fb6731fed5e /api/products/1 Executed DbCommand (4ms) [Parameters=[@id='?' (DbType = Int32)], CommandType='Text', CommandTimeout='30']
+SELECT [s].[Id], [s].[AvailableStock], [s].[BrandId], [s].[CategoryId], [s].[CreatedAt], [s].[Name], [s].[Price], [s].[Sku], [s].[ProductId], [s].[Description], [s].[WarrantyMonths], [s].[WeightGrams], [s].[Id0], [s].[Name0], [s].[Slug], [s].[Id1], [s].[Name1], [s0].[ProductId], [s0].[TagId], [s0].[AddedAt], [s0].[Id], [s0].[Name]
+FROM (
+    SELECT TOP(1) [p].[Id], [p].[AvailableStock], [p].[BrandId], [p].[CategoryId], [p].[CreatedAt], [p].[Name], [p].[Price], [p].[Sku], [p0].[ProductId], [p0].[Description], [p0].[WarrantyMonths], [p0].[WeightGrams], [c].[Id] AS [Id0], [c].[Name] AS [Name0], [c].[Slug], [b].[Id] AS [Id1], [b].[Name] AS [Name1]
+    FROM [Products] AS [p]
+    LEFT JOIN [ProductDetails] AS [p0] ON [p].[Id] = [p0].[ProductId]
+    INNER JOIN [Categories] AS [c] ON [p].[CategoryId] = [c].[Id]
+    LEFT JOIN [Brands] AS [b] ON [p].[BrandId] = [b].[Id]
+    WHERE [p].[Id] = @id
+) AS [s]
+LEFT JOIN (
+    SELECT [p1].[ProductId], [p1].[TagId], [p1].[AddedAt], [t].[Id], [t].[Name]
+    FROM [ProductTags] AS [p1]
+    INNER JOIN [Tags] AS [t] ON [p1].[TagId] = [t].[Id]
+) AS [s0] ON [s].[Id] = [s0].[ProductId]
+ORDER BY [s].[Id], [s].[ProductId], [s].[Id0], [s].[Id1], [s0].[ProductId], [s0].[TagId]
+[18:12:11 INF] Serilog.AspNetCore.RequestLoggingMiddleware 2395a59461e9dfab3ceb3fb6731fed5e /api/products/1 HTTP GET /api/products/1 responded 200 in 121.8365 ms
+[18:12:11 INF] Microsoft.EntityFrameworkCore.Database.Command dea46afdd6d4e8c9ab9b61badb0e5465 /api/categories/1 Executed DbCommand (4ms) [Parameters=[@id='?' (DbType = Int32)], CommandType='Text', CommandTimeout='30']
+SELECT TOP(1) [c].[Id], [c].[Name], [c].[Slug]
+FROM [Categories] AS [c]
+WHERE [c].[Id] = @id
+[18:12:11 INF] Microsoft.EntityFrameworkCore.Database.Command dea46afdd6d4e8c9ab9b61badb0e5465 /api/categories/1 Executed DbCommand (8ms) [Parameters=[@p='?' (DbType = Int32)], CommandType='Text', CommandTimeout='30']
+SELECT [p].[Id], [p].[AvailableStock], [p].[BrandId], [p].[CategoryId], [p].[CreatedAt], [p].[Name], [p].[Price], [p].[Sku]
+FROM [Products] AS [p]
+WHERE [p].[CategoryId] = @p
+[18:12:11 INF] Serilog.AspNetCore.RequestLoggingMiddleware dea46afdd6d4e8c9ab9b61badb0e5465 /api/categories/1 HTTP GET /api/categories/1 responded 200 in 136.9617 ms
+[18:12:11 INF] Microsoft.EntityFrameworkCore.Database.Command 476bed92b67ec932547a56b52159a336 /api/products/low-stock Executed DbCommand (14ms) [Parameters=[@threshold='?' (DbType = Int32)], CommandType='Text', CommandTimeout='30']
+SELECT [p].[Id], [p].[AvailableStock], [p].[BrandId], [p].[CategoryId], [p].[CreatedAt], [p].[Name], [p].[Price], [p].[Sku], [c].[Id], [c].[Name], [c].[Slug]
+FROM [Products] AS [p]
+INNER JOIN [Categories] AS [c] ON [p].[CategoryId] = [c].[Id]
+WHERE [p].[AvailableStock] <= @threshold
+ORDER BY [p].[AvailableStock], [p].[Name]
+[18:12:11 INF] Serilog.AspNetCore.RequestLoggingMiddleware 476bed92b67ec932547a56b52159a336 /api/products/low-stock HTTP GET /api/products/low-stock responded 200 in 60.6866 ms
+[18:12:12 INF] Microsoft.EntityFrameworkCore.Database.Command 64bddb9995eb9ef162acd10c865ecbfc /api/products/tagged/gaming Executed DbCommand (11ms) [Parameters=[@tagName='?' (Size = 50), @since='?' (DbType = DateTime2)], CommandType='Text', CommandTimeout='30']
+SELECT [p0].[Id], [p0].[AvailableStock], [p0].[BrandId], [p0].[CategoryId], [p0].[CreatedAt], [p0].[Name], [p0].[Price], [p0].[Sku]
+FROM [ProductTags] AS [p]
+INNER JOIN [Tags] AS [t] ON [p].[TagId] = [t].[Id]
+INNER JOIN [Products] AS [p0] ON [p].[ProductId] = [p0].[Id]
+WHERE [t].[Name] = @tagName AND [p].[AddedAt] >= @since
+ORDER BY [p].[AddedAt] DESC
+[18:12:12 INF] Serilog.AspNetCore.RequestLoggingMiddleware 64bddb9995eb9ef162acd10c865ecbfc /api/products/tagged/gaming HTTP GET /api/products/tagged/gaming responded 200 in 59.0795 ms
+[18:12:35 INF] Microsoft.EntityFrameworkCore.Database.Command 7f85321c87aafe380479b9898801f4f0 /api/products Executed DbCommand (4ms) [Parameters=[@sku='?' (Size = 50)], CommandType='Text', CommandTimeout='30']
+SELECT CASE
+    WHEN EXISTS (
+        SELECT 1
+        FROM [Products] AS [p]
+        WHERE [p].[Sku] = @sku) THEN CAST(1 AS bit)
+    ELSE CAST(0 AS bit)
+END
+[18:12:36 INF] Microsoft.EntityFrameworkCore.Database.Command 7f85321c87aafe380479b9898801f4f0 /api/products Executed DbCommand (4ms) [Parameters=[@id='?' (DbType = Int32)], CommandType='Text', CommandTimeout='30']
+SELECT CASE
+    WHEN EXISTS (
+        SELECT 1
+        FROM [Categories] AS [c]
+        WHERE [c].[Id] = @id) THEN CAST(1 AS bit)
+    ELSE CAST(0 AS bit)
+END
+[18:12:36 INF] Microsoft.EntityFrameworkCore.Database.Command 7f85321c87aafe380479b9898801f4f0 /api/products Executed DbCommand (13ms) [Parameters=[@p0='?' (DbType = Int32), @p1='?' (DbType = Int32), @p2='?' (DbType = Int32), @p3='?' (DbType = DateTime2), @p4='?' (Size = 200), @p5='?' (Precision = 18) (Scale = 2) (DbType = Decimal), @p6='?' (Size = 50)], CommandType='Text', CommandTimeout='30']
+SET IMPLICIT_TRANSACTIONS OFF;
+SET NOCOUNT ON;
+INSERT INTO [Products] ([AvailableStock], [BrandId], [CategoryId], [CreatedAt], [Name], [Price], [Sku])
+OUTPUT INSERTED.[Id]
+VALUES (@p0, @p1, @p2, @p3, @p4, @p5, @p6);
+[18:12:36 INF] Serilog.AspNetCore.RequestLoggingMiddleware 7f85321c87aafe380479b9898801f4f0 /api/products HTTP POST /api/products responded 201 in 129.0337 ms
+[18:12:36 INF] Microsoft.EntityFrameworkCore.Database.Command 56f4372f97acd90374923bfba3900a09 /api/products Executed DbCommand (3ms) [Parameters=[@sku='?' (Size = 50)], CommandType='Text', CommandTimeout='30']
+SELECT CASE
+    WHEN EXISTS (
+        SELECT 1
+        FROM [Products] AS [p]
+        WHERE [p].[Sku] = @sku) THEN CAST(1 AS bit)
+    ELSE CAST(0 AS bit)
+END
+[18:12:36 WRN] Catalog.Api.Infrastructure.GlobalExceptionHandler 56f4372f97acd90374923bfba3900a09 /api/products Request POST /api/products → 409: Товар із SKU 'TB-001' уже існує
+[18:12:36 INF] Serilog.AspNetCore.RequestLoggingMiddleware 56f4372f97acd90374923bfba3900a09 /api/products HTTP POST /api/products responded 409 in 6.4430 ms

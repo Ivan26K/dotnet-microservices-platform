@@ -138,3 +138,67 @@ curl -i -X POST $API/api/orders/2/confirm      # 409, статус лишаєт�
 ```bash
 dotnet test Services/Orders/Orders.Tests
 ```
+
+---
+
+## Лаб. 03 — мікросервіс Catalog: тришарова архітектура на EF Core
+
+### Запуск
+```bash
+dotnet run --project Platform.AppHost        # SQL Server + orders-api + catalog-api
+```
+`catalog-api` при старті застосовує міграції (`MigrateAsync`) і виконує програмний сідінг. Swagger — `<адреса catalog-api>/swagger`.
+
+### Міграції (dotnet-ef)
+```bash
+dotnet tool install --global dotnet-ef
+# створення (вже є в репозиторії: Services/Catalog/Catalog.Dal/Migrations/*_InitialCreate.cs)
+dotnet ef migrations add InitialCreate --project Services/Catalog/Catalog.Dal --startup-project Services/Catalog/Catalog.Api --output-dir Migrations
+# застосування до бази
+dotnet ef database update --project Services/Catalog/Catalog.Dal --startup-project Services/Catalog/Catalog.Api
+# SQL-скрипт (згенеровано: Services/Catalog/Catalog.Dal/Migrations/InitialCreate.sql)
+dotnet ef migrations script --idempotent --project Services/Catalog/Catalog.Dal --startup-project Services/Catalog/Catalog.Api
+```
+Рядок підключення — `ConnectionStrings:CatalogDb` (appsettings.json або змінна `ConnectionStrings__CatalogDb`).
+
+### Будова
+| Шар | Вміст |
+|---|---|
+| `Catalog.Domain` | сутності `Product` (приватні setter-и, `ChangePrice`, `AddStock`, `RemoveStock`), `Category`, `Brand`, `ProductDetail` (1:1), `Tag`, `ProductTag` (M:N зі складеним ключем і полем `AddedAt`); винятки `DomainException`, `EntityNotFoundException`, `ConflictException`, `ValidationException` |
+| `Catalog.Dal` | `CatalogDbContext` (`ApplyConfigurationsFromAssembly`), `Configurations/` (IEntityTypeConfiguration&lt;T&gt;: decimal(18,2), UNIQUE Sku, CHECK Price > 0, індекси, `HasData` довідників), `Migrations/`, `GenericRepository<T>`, `ProductRepository` (**Eager**: Include/ThenInclude), `CategoryRepository` (**Explicit**: `Entry().Collection().LoadAsync()`), `ProductTagRepository` (**LINQ M:N** через `ProductTag.AddedAt`), `UnitOfWork` (єдиний `SaveChangesAsync`), `DbInitializer` |
+| `Catalog.Bll` | DTO, `CatalogProfile` (AutoMapper), FluentValidation-валідатори, специфікації `ProductsFilterSpec`, `LowStockProductsSpec` (Ardalis.Specification), `ProductService`, `CategoryService` |
+| `Catalog.Api` | контролери, `GlobalExceptionHandler` (ProblemDetails), Serilog, Swagger, Dockerfile |
+
+### Сідінг (ідемпотентний)
+- **модельний** — `HasData` для Categories, Brands, Tags з фіксованими Id (у міграції);
+- **програмний** — `DbInitializer.SeedAsync` після `MigrateAsync`: товар вставляється, лише якщо його SKU ще немає. Вимикається в Production (або `Seed:Enabled=false`).
+
+### Пагінація, фільтрація, сортування
+`GET /api/products?page=2&pageSize=5&search=Dell&categoryId=3&minPrice=1000&maxPrice=20000&inStock=true&sortBy=price&sortDir=desc`
+- `page` ≥ 1, `pageSize` 1–100 (за замовчуванням 10); `sortBy` ∈ `name | price | createdAt`, `sortDir` ∈ `asc | desc` — інше → 400;
+- фільтри, `ORDER BY` і `OFFSET/FETCH` будуються специфікацією й виконуються в SQL до `ToListAsync`; `totalCount` рахує `COUNT(*)` у БД;
+- відповідь: `{ items, totalCount, page, pageSize, totalPages, hasNext, hasPrevious }`; ті самі метадані — у заголовку `X-Pagination`.
+
+### Валідація та помилки
+- DataAnnotations на DTO (Required, StringLength) → автоматичний 400; FluentValidation (формат SKU, ціна > 0, допустимі sortBy) викликається **явно** в контролері → `ValidationProblemDetails`;
+- `EntityNotFoundException` → 404, `ValidationException` → 400, `ConflictException` / `DomainException` → 409; деталі 500 — лише в Development; виняток логується один раз в обробнику.
+
+### Логування (Serilog)
+Console sink, `Enrich.FromLogContext`, властивості `CorrelationId` (заголовок `X-Correlation-Id`), `RequestPath`, `Service`; `UseSerilogRequestLogging`; SQL-команди EF Core (`Microsoft.EntityFrameworkCore.Database.Command`) — Information. Рівні — у секції `Serilog` appsettings.json.
+Перевірено: `GET /api/products/1` (eager) — **1** SQL-команда, `GET /api/categories/1` (explicit) — **2**.
+
+### Приклади запитів
+```bash
+API=http://localhost:5090
+curl "$API/api/products?page=2&pageSize=5"                      # 200, totalCount = 12
+curl "$API/api/products?categoryId=3&sortBy=price&sortDir=desc"
+curl -X POST $API/api/products -H "Content-Type: application/json" \
+     -d '{"sku":"TB-001","name":"Tablet","price":15000,"categoryId":1,"initialStock":3}'   # 201 + Location
+# той самий SKU ще раз → 409;  "name":"" → 400 з помилками по полях
+curl -i $API/api/products/9999                                   # 404 ProblemDetails
+curl -X POST $API/api/products/1/stock/remove -H "Content-Type: application/json" -d '{"quantity":99}'  # 409
+curl $API/api/categories/1                                       # explicit loading
+curl "$API/api/products/tagged/gaming?days=30"                   # M:N через ProductTags
+curl "$API/api/products/low-stock?threshold=3"                   # друга специфікація
+dotnet test Services/Catalog/Catalog.Tests
+```
