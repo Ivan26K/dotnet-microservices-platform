@@ -1,0 +1,12 @@
+# Згенеровано: aspirate init / aspirate generate --project-path Platform.AppHost
+resources:
+  - sql
+  - mongo
+  - redis
+  - rabbitmq
+  - auth-api
+  - catalog-api
+  - orders-api
+  - reviews-api
+  - aggregator
+  - gateway

@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: platform-config
+data:
+  ASPNETCORE_ENVIRONMENT: Production
+  ASPNETCORE_HTTP_PORTS: "8080"
+  # service discovery: стабільні DNS-імена ClusterIP Service
+  services__catalog-api__http__0: http://catalog-api
+  services__orders-api__http__0: http://orders-api
+  services__reviews-api__http__0: http://reviews-api
+  services__auth-api__http__0: http://auth-api
+  services__aggregator__http__0: http://aggregator
+  ConnectionStrings__redis: redis:6379

@@ -1,0 +1,32 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: sql
+  labels: { app: sql }
+spec:
+  serviceName: sql
+  replicas: 1
+  selector:
+    matchLabels: { app: sql }
+  template:
+    metadata:
+      labels: { app: sql }
+    spec:
+      containers:
+        - name: sql
+          image: mcr.microsoft.com/mssql/server:2022-latest
+          ports:
+            - containerPort: 1433
+          envFrom:
+            - secretRef: { name: sql-secrets }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sql
+spec:
+  type: ClusterIP
+  selector: { app: sql }
+  ports:
+    - port: 1433
+      targetPort: 1433

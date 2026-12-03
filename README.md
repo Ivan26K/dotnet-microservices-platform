@@ -470,3 +470,9 @@ gRPC-сервіси — це адаптери над тими самими се�
 Gateway пересилає заголовок `Authorization` без змін. Внутрішні gRPC-виклики Aggregator (окремий порт) цей захист не зачіпає.
 
 > Частини 2 (Duende IdentityServer) і 3 (Keycloak + Pulumi) не реалізовано.
+
+## Lab 10 — Kubernetes (Aspir8 + ручний деплой)
+- `aspirate-output/` — маніфести з `aspirate generate` для всієї платформи (Deployments, Services, ConfigMaps для сервісів, Gateway, Aggregator, інфраструктура); секрети лише через secretGenerator з локальних файлів поза git.
+- `Services/Catalog/Catalog.Api/Dockerfile`, `Platform.ApiGateway/Dockerfile` — багатоетапні (sdk → aspnet, restore окремим шаром).
+- `deploy/k8s/` — ручні Deployment (replicas 2, проби /health/live, /health/ready) + ClusterIP Service + ConfigMap `services__<name>__http__0`; секрети через `kubectl create secret`.
+- Health endpoints мапляться в `MapDefaultEndpoints` у всіх середовищах.

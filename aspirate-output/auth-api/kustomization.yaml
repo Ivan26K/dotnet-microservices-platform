@@ -1,0 +1,20 @@
+resources:
+  - deployment.yaml
+  - service.yaml
+generatorOptions:
+  disableNameSuffixHash: true
+configMapGenerator:
+  - name: auth-api-env
+    literals:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - ASPNETCORE_HTTP_PORTS=8080
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://aspire-dashboard:18889
+      - services__catalog-api__http__0=http://catalog-api
+      - services__orders-api__http__0=http://orders-api
+      - services__reviews-api__http__0=http://reviews-api
+      - services__auth-api__http__0=http://auth-api
+      - services__aggregator__http__0=http://aggregator
+secretGenerator:
+  - name: auth-api-secrets
+    envs:
+      - .auth-api.secrets   # створюється aspirate apply / kubectl, не комітиться

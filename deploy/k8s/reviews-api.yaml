@@ -1,0 +1,42 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reviews-api
+  labels: { app: reviews-api }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: reviews-api }
+  template:
+    metadata:
+      labels: { app: reviews-api }
+    spec:
+      containers:
+        - name: reviews-api
+          image: platform/reviews-api:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - configMapRef: { name: platform-config }
+            - secretRef: { name: platform-secrets }
+          livenessProbe:
+            httpGet: { path: /health/live, port: 8080 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: { path: /health/ready, port: 8080 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: reviews-api
+spec:
+  type: ClusterIP
+  selector: { app: reviews-api }
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
