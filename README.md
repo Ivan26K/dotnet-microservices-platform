@@ -202,3 +202,40 @@ curl "$API/api/products/tagged/gaming?days=30"                   # M:N чере�
 curl "$API/api/products/low-stock?threshold=3"                   # друга специфікація
 dotnet test Services/Catalog/Catalog.Tests
 ```
+
+## Лаб. 04 — мікросервіс Reviews: Clean Architecture + CQRS (MediatR) + MongoDB
+
+**Шари (залежності спрямовані всередину):**
+
+| Проєкт | Вміст | Залежить від |
+|---|---|---|
+| `Reviews.Domain` | агрегат `Review` (приватна колекція `_comments`, інваріанти: 1 коментар не порожній, видаляє лише автор), `ReviewerProfile`; Value Objects `Author`, `Rating` (1–5), `ProductSnapshot`; доменні винятки; інтерфейси репозиторіїв | лише MongoDB.Bson (тип `ObjectId`), без атрибутів |
+| `Reviews.Application` | команди/запити MediatR, валідатори FluentValidation (у т.ч. async-правило «один відгук на товар від автора»), pipeline-поведінки Logging → Validation → Performance, AutoMapper, DTO, `IReviewQueries` | Domain |
+| `Reviews.Infrastructure` | `MongoDbContext`, BSON-мапінг через `BsonClassMap` (camelCase, VO через `MapCreator`, `Rating` як int, `decimal` → Decimal128), репозиторій з оптимістичною конкуренцією (`ReplaceOne` з фільтром `{_id, version}`), агрегаційні запити, індекси, ідемпотентний сідінг | Application, Domain |
+| `Reviews.WebApi` | тонкий контролер (лише `ISender`), глобальний `IExceptionHandler` → ProblemDetails | Application, Infrastructure |
+
+**CQRS.** Записи йдуть через агрегат і репозиторій, читання — через `IReviewQueries`, тобто через агрегаційні конвеєри
+`$match → $sort → $skip → $limit → $project` (одразу у DTO, без завантаження агрегату). Рейтинг товару рахується через `$group`, пошук — через `$text`.
+
+**Індекси** (`IndexCreationService`): `ux_product_author` (unique), `ix_product_createdAt`, `ix_rating`, текстовий `tx_text_product`, `users.ux_customerId` (unique, partial).
+
+**API** (`/api/reviews`):
+
+| Метод | Шлях | Відповіді |
+|---|---|---|
+| GET | `/api/reviews?productId&minRating&authorId&sortBy&sortDir&page&pageSize` | 200 `PagedResult` |
+| GET | `/api/reviews/{id}` | 200, 400 (не ObjectId), 404 |
+| GET | `/api/reviews/search?q=` | 200 |
+| GET | `/api/products/{productId}/rating` | 200 (середнє, кількість, розподіл) |
+| POST | `/api/reviews` | 201 + `Location`, 400 (валідація / дубль автора) |
+| PUT | `/api/reviews/{id}` (з `expectedVersion`) | 200, 404, 409 (застаріла версія) |
+| DELETE | `/api/reviews/{id}` | 204, 404 |
+| POST | `/api/reviews/{id}/comments` | 201, 404 |
+
+**Запуск:** `dotnet run --project Platform.AppHost` піднімає контейнер MongoDB (`ReviewsDb`) і `reviews-api`. Окремо можна так:
+`docker run -d -p 27017:27017 mongo:7` → `dotnet run --project Services/Reviews/Reviews.WebApi`.
+
+**Перевірено на реальній MongoDB:** 201 з `Location` та ObjectId; 400 для `rating: 10`, для невалідного id і для повторного відгуку того самого автора;
+404; PUT з актуальною версією дає 200, повтор із застарілою дає 409; коментар 201; DELETE 204, повторний DELETE 404; пагінація
+(`totalCount`, `page`); рейтинг; `$text`-пошук. Повторний старт не дублює дані («inserted 0 reviews»).
+Модульні тести `Reviews.Tests`: 7/7.

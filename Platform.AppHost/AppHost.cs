@@ -21,4 +21,15 @@ builder.AddDotnetProject("catalog-api", "../Services/Catalog/Catalog.Api/Catalog
     .WaitFor(catalogDb)
     .WithExternalHttpEndpoints();
 
+// Проєкт №3 — Reviews (Clean Architecture + CQRS, MongoDB): індекси й сідінг при старті
+var mongo = builder.AddMongoDB("mongo")
+    .WithDataVolume("reviews-mongo-data")
+    .WithLifetime(ContainerLifetime.Persistent);
+var reviewsDb = mongo.AddDatabase("ReviewsDb");
+
+builder.AddDotnetProject("reviews-api", "../Services/Reviews/Reviews.WebApi/Reviews.WebApi.csproj")
+    .WithReference(reviewsDb)
+    .WaitFor(reviewsDb)
+    .WithExternalHttpEndpoints();
+
 builder.Build().Run();
