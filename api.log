@@ -1,0 +1,26 @@
+[17:58:38 INF] Database schema is ready
+[17:58:38 INF] Now listening on: http://localhost:5080
+[17:58:38 INF] Application started. Press Ctrl+C to shut down.
+[17:58:38 INF] Hosting environment: Production
+[17:58:38 INF] Content root path: O:\Services\Orders\Orders.Api
+[17:58:38 WRN] You do not have a valid license key for the Lucky Penny software AutoMapper. This is allowed for development and testing scenarios. If you are running in production you are required to have a licensed version. Please visit https://luckypennysoftware.com to obtain a valid license.
+[17:58:39 INF] HTTP GET /api/products responded 200 in 452.4168 ms
+[17:58:39 INF] HTTP GET /api/products responded 200 in 5.7024 ms
+[17:58:39 INF] HTTP POST /api/customers responded 201 in 98.8055 ms
+[17:58:39 INF] HTTP POST /api/customers responded 400 in 22.3952 ms
+[17:58:39 INF] HTTP POST /api/orders responded 400 in 11.4823 ms
+[17:58:39 INF] HTTP POST /api/orders responded 201 in 110.8304 ms
+[17:58:39 INF] HTTP POST /api/orders/1/confirm responded 204 in 33.3402 ms
+[17:58:39 WRN] Transaction rolled back
+[17:58:39 WRN] BusinessConflictException: Підтвердити можна лише замовлення в статусі New. TraceId=0HNQHAP5P21LU:00000001
+[17:58:39 INF] HTTP POST /api/orders/1/confirm responded 409 in 20.6479 ms
+[17:58:39 WRN] NotFoundException: Замовлення 999 не знайдено. TraceId=0HNQHAP5P21LV:00000001
+[17:58:39 INF] HTTP GET /api/orders/999 responded 404 in 8.1777 ms
+[17:58:39 INF] HTTP POST /api/orders responded 201 in 15.3253 ms
+[17:58:40 WRN] Transaction rolled back
+[17:58:40 WRN] BusinessConflictException: Недостатньо товару «Монітор» на складі. TraceId=0HNQHAP5P21M1:00000001
+[17:58:40 INF] HTTP POST /api/orders/2/confirm responded 409 in 9.8994 ms
+[17:58:40 INF] HTTP GET /api/orders/2 responded 200 in 2.4513 ms
+[17:58:40 INF] HTTP GET /api/products/1 responded 200 in 15.0506 ms
+[17:59:06 WRN] BusinessConflictException: Порушення унікальності. TraceId=0HNQHAP5P21M4:00000001
+[17:59:06 INF] HTTP POST /api/customers responded 409 in 18.5834 ms
