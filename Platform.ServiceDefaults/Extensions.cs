@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Serilog.Enrichers.Span;
@@ -24,6 +25,8 @@ public static class Extensions
 {
     private const string HealthEndpointPath = "/health";
     private const string AlivenessEndpointPath = "/alive";
+    private const string LivePath = "/health/live";
+    private const string ReadyPath = "/health/ready";
 
     public static TBuilder AddServiceDefaults<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
     {
@@ -74,7 +77,9 @@ public static class Extensions
                 .AddHttpClientInstrumentation()
                 .AddRuntimeInstrumentation()
                 .AddMeter(Caching.CacheMetrics.MeterName)                               // попадання/промахи кешу (Лаб. 06)
-                .AddMeter("Grpc.AspNetCore.Server", "Grpc.Net.Client"))                 // метрики gRPC
+                .AddMeter("Grpc.AspNetCore.Server", "Grpc.Net.Client")                  // метрики gRPC
+                .AddMeter("Polly")                                                      // resilience.polly.* (Лаб. 07)
+                .AddMeter("Orders.Api", "Catalog.Api", "Reviews.Api", "Platform.Aggregator"))   // бізнес-метрики (Лаб. 07)
             .WithTracing(t => t
                 .SetSampler(new ParentBasedSampler(new TraceIdRatioBasedSampler(samplingRatio)))
                 .AddSource(builder.Environment.ApplicationName)                         // власні spans сервісу
@@ -93,6 +98,7 @@ public static class Extensions
 
     public static TBuilder AddDefaultHealthChecks<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
     {
+        // liveness: лише сам процес (тег "live", миттєво); залежності реєструють сервіси з тегом "ready"
         builder.Services.AddHealthChecks().AddCheck("self", () => HealthCheckResult.Healthy(), ["live"]);
         return builder;
     }
@@ -101,8 +107,22 @@ public static class Extensions
     public static WebApplication MapDefaultEndpoints(this WebApplication app)
     {
         app.UseMiddleware<CorrelationIdMiddleware>();
-        app.MapHealthChecks(HealthEndpointPath);
+        // /health — усі перевірки (його опитує Aspire через WithHttpHealthCheck); Degraded дає 200
+        app.MapHealthChecks(HealthEndpointPath, new HealthCheckOptions { ResponseWriter = HealthJsonWriter.WriteAsync });
+        // /health/live — лише процес (рестарт контейнера при збої); /health/ready — залежності (виключення з балансування)
+        app.MapHealthChecks(LivePath, new HealthCheckOptions { Predicate = r => r.Tags.Contains("live") });
         app.MapHealthChecks(AlivenessEndpointPath, new HealthCheckOptions { Predicate = r => r.Tags.Contains("live") });
+        app.MapHealthChecks(ReadyPath, new HealthCheckOptions
+        {
+            Predicate = r => r.Tags.Contains("ready"),
+            ResponseWriter = HealthJsonWriter.WriteAsync,
+            ResultStatusCodes =
+            {
+                [HealthStatus.Healthy] = StatusCodes.Status200OK,
+                [HealthStatus.Degraded] = StatusCodes.Status200OK,       // кеш необов'язковий — сервіс лишається в балансуванні
+                [HealthStatus.Unhealthy] = StatusCodes.Status503ServiceUnavailable
+            }
+        });
         return app;
     }
 }

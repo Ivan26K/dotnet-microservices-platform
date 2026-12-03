@@ -360,3 +360,42 @@ gRPC-сервіси — це адаптери над тими самими се�
 
 Затримки знято на локальній машині з усіма сервісами, тож різниця невелика. Основний виграш gRPC — одне мультиплексоване HTTP/2-з'єднання й бінарний формат, і він зростає з кількістю паралельних викликів і розміром відповідей.
 Якщо змінити номер поля в `.proto` лише на сервері, клієнт перестає коректно читати це поле: формат визначають номери полів, а не імена. Тому номери після публікації не змінюються.
+
+## Лаб. 07 — резильєнтність (Polly), бізнес-метрики та Health Checks
+
+**Resilience.** ServiceDefaults додає `AddStandardResilienceHandler()` усім HttpClient. В Aggregator для кожного клієнта цей обробник спершу знімається (`RemoveAllResilienceHandlers()`, без нашарування), а потім ставиться власна політика (`Platform.Aggregator/Resilience/ResiliencePolicies.cs`):
+
+| Клієнт | Retry | Таймаут спроби / загальний | Circuit breaker | Обґрунтування |
+|---|---|---|---|---|
+| catalog-api (HTTP) | 4, exp. від 200 мс + jitter | 2 с / 12 с | ≥30 % збоїв, min 3 запити, вікно 10 с, розмикання 15 с | Критичний: без цін і залишків картка неповна, тому більше повторів і чутливіший CB |
+| orders-api (HTTP) | 2, exp. від 200 мс | 2 с / 7 с | ≥50 %, min 5, 10 с, 10 с | Основа відповіді, помірні повтори |
+| reviews-api (HTTP) | 1, 100 мс | 1 с / 2,5 с | ≥50 %, min 3, 5 с, 10 с | Некритичний: швидка часткова відповідь замість очікування |
+| gRPC-клієнти | `RetryPolicy` у `ServiceConfig` каналу: orders 3, catalog 4, reviews 2 спроби; лише `Unavailable`; backoff 200 мс…1 с ×2 | deadline 3 с на виклик | — | HTTP-обробник бачить 200 навіть для gRPC Unavailable, тому повтори задаються на рівні gRPC-каналу |
+
+Як підібрано параметри:
+- Повторюються лише ідемпотентні запити (`Retry.DisableForUnsafeHttpMethods()`).
+- `SamplingDuration` ≥ 2 × таймаут спроби, а загальний таймаут більший за суму спроб і затримок.
+- `MinimumThroughput` зменшено для навчального стенду: за замовчуванням потрібно 100 запитів, і CB не спрацював би.
+- Переходи `OnOpened`, `OnHalfOpened`, `OnClosed` і кожен `OnRetry` логуються в категорію `Resilience.<pipeline>`.
+- Meter `Polly` зареєстровано в ServiceDefaults, тож у Dashboard видно `resilience.polly.strategy.events` (фільтр `event.name`) і `resilience.polly.pipeline.duration`.
+
+**Graceful degradation Redis.** Усі операції з Redis у `TwoLevelCache` та `CachedFullOrderService` обгорнуто в try/catch. Збій логується як Warning, і запит обслуговується з L1 або з джерела. Повторне підключення забезпечує Aspire-інтеграція.
+
+**Бізнес-метрики.** Meter створюється через `IMeterFactory`, класи метрик зареєстровано як Singleton. Теги мають лише малу кардинальність (статус, операція, результат), без id.
+- `Orders.Api`: `orders.created{order.status}`, `orders.confirmed`, `orders.deleted`, histogram `orders.operation.duration{operation,result}` (успішні й невдалі), ObservableGauge `orders.pending` (замовлення в статусі New, оновлюється раз на 15 с). Усе це в декораторі `MeteredOrderService`, BLL не змінено.
+- `Catalog.Api`: `catalog.stock.changes{direction}`, `catalog.products.changed{operation}`, `catalog.operation.duration`.
+- `Reviews.Api`: MediatR-поведінка `MetricsBehavior` → `reviews.requests{request,kind,result}`, `reviews.request.duration`, `reviews.created`.
+- `Platform.Aggregator`: `aggregator.requests{transport,result=full|partial|not_found|cache_hit}`, `aggregator.duration`.
+
+**Health checks**
+
+| Сервіс | Readiness (`/health/ready`, тег `ready`, таймаут 5 с) |
+|---|---|
+| orders-api | `sqlserver-orders` (AspNetCore.HealthChecks.SqlServer) |
+| catalog-api | `sqlserver-catalog`; `redis` → **Degraded** (кеш необов'язковий) |
+| reviews-api | `mongodb-reviews` (AspNetCore.HealthChecks.MongoDb) |
+| aggregator | `grpc-orders-api`, `grpc-catalog-api` (Unhealthy), `grpc-reviews-api` (Degraded): gRPC Health Checking Protocol, дедлайн 2 с, `RpcException` → статус |
+
+- У кожному gRPC-сервісі є `AddGrpcHealthChecks()` + `MapGrpcHealthChecksService()`.
+- `/health/live` перевіряє лише процес (тег `live`) і не залежить від БД. `/health/ready` повертає JSON з деталями кожної перевірки: 200 для Healthy і Degraded, 503 для Unhealthy. `/health` містить усі перевірки.
+- AppHost: `WithHttpHealthCheck("/health")` для всіх сервісів, Aggregator і Gateway, тож Dashboard показує стан ресурсів, а `WaitFor` чекає Healthy.

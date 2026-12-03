@@ -8,8 +8,16 @@ namespace Catalog.Api.Caching;
 /// Декоратор IProductService: cache-aside L1 → L2 → БД для картки товару; кожна операція запису синхронно
 /// інвалідує ключ catalog:product:{id}. Бізнес-логіка ProductService (Лаб. 03) не змінюється.
 /// </summary>
-public sealed class CachedProductService(ProductService inner, ITwoLevelCache cache) : IProductService
+public sealed class CachedProductService(ProductService inner, ITwoLevelCache cache, Catalog.Api.Metrics.CatalogMetrics metrics) : IProductService
 {
+    // Лаб. 07: тривалість кожної операції запису (успішної чи ні) + бізнес-лічильники
+    private async Task Measure(string operation, Func<Task> action)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        try { await action(); metrics.Duration(operation, "success", sw.Elapsed.TotalMilliseconds); }
+        catch (Exception ex) { metrics.Duration(operation, ex.GetType().Name.Replace("Exception", "").ToLowerInvariant(), sw.Elapsed.TotalMilliseconds); throw; }
+    }
+
     public static string ProductKey(int id) => $"catalog:product:{id}";
 
     public Task<ProductDetailsDto> GetByIdAsync(int id, CancellationToken ct)
@@ -20,19 +28,24 @@ public sealed class CachedProductService(ProductService inner, ITwoLevelCache ca
     public Task<IReadOnlyList<ProductDto>> GetLowStockAsync(int threshold, CancellationToken ct) => inner.GetLowStockAsync(threshold, ct);
     public Task<IReadOnlyList<ProductDto>> GetRecentlyTaggedAsync(string tag, int days, CancellationToken ct) => inner.GetRecentlyTaggedAsync(tag, days, ct);
 
-    public Task<ProductDto> CreateAsync(CreateProductDto input, CancellationToken ct) => inner.CreateAsync(input, ct);
+    public async Task<ProductDto> CreateAsync(CreateProductDto input, CancellationToken ct)
+    {
+        ProductDto? created = null;
+        await Measure("create", async () => { created = await inner.CreateAsync(input, ct); metrics.ProductChanged("create"); });
+        return created!;
+    }
 
     public async Task UpdateAsync(int id, UpdateProductDto input, CancellationToken ct)
-    { await inner.UpdateAsync(id, input, ct); await cache.InvalidateAsync(ProductKey(id), "ProductUpdated", ct); }
+    => await Measure("update", async () => { await inner.UpdateAsync(id, input, ct); metrics.ProductChanged("update"); await cache.InvalidateAsync(ProductKey(id), "ProductUpdated", ct); });
 
     public async Task RemoveStockAsync(int id, int quantity, CancellationToken ct)
-    { await inner.RemoveStockAsync(id, quantity, ct); await cache.InvalidateAsync(ProductKey(id), "StockRemoved", ct); }
+    => await Measure("stock_remove", async () => { await inner.RemoveStockAsync(id, quantity, ct); metrics.Stock("remove", quantity); await cache.InvalidateAsync(ProductKey(id), "StockRemoved", ct); });
 
     public async Task AddStockAsync(int id, int quantity, CancellationToken ct)
-    { await inner.AddStockAsync(id, quantity, ct); await cache.InvalidateAsync(ProductKey(id), "StockAdded", ct); }
+    => await Measure("stock_add", async () => { await inner.AddStockAsync(id, quantity, ct); metrics.Stock("add", quantity); await cache.InvalidateAsync(ProductKey(id), "StockAdded", ct); });
 
     public async Task DeleteAsync(int id, CancellationToken ct)
-    { await inner.DeleteAsync(id, ct); await cache.InvalidateAsync(ProductKey(id), "ProductDeleted", ct); }
+    => await Measure("delete", async () => { await inner.DeleteAsync(id, ct); metrics.ProductChanged("delete"); await cache.InvalidateAsync(ProductKey(id), "ProductDeleted", ct); });
 }
 
 /// <summary>Довідник категорій: рідко змінюється → absolute expiration (L1 5 хв, L2 1 год).</summary>

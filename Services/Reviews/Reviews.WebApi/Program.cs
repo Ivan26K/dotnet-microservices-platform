@@ -5,6 +5,7 @@ using Reviews.Infrastructure.Persistence;
 using Reviews.Infrastructure.Seeding;
 using Microsoft.Extensions.Hosting.Grpc;
 using Reviews.WebApi.Grpc;
+using Reviews.WebApi.Metrics;
 using Reviews.WebApi.Infrastructure;
 using Serilog;
 
@@ -16,6 +17,14 @@ builder.AddServiceDefaults();
 // DI — по методу розширення на кожен шар
 builder.Services.AddApplication(builder.Configuration);
 builder.Services.AddInfrastructure(builder.Configuration);
+
+// Лаб. 07: бізнес-метрики через MediatR-поведінку + readiness MongoDB
+builder.Services.AddSingleton<ReviewsMetrics>();
+builder.Services.AddTransient(typeof(MediatR.IPipelineBehavior<,>), typeof(MetricsBehavior<,>));
+builder.Services.AddHealthChecks()
+    .AddMongoDb(sp => sp.GetRequiredService<MongoDbContext>().Database, name: "mongodb-reviews", tags: ["ready"], timeout: TimeSpan.FromSeconds(5));
+builder.Services.AddGrpcHealthChecks();         // gRPC Health Checking Protocol (Лаб. 07)
+
 
 // Лаб. 06: gRPC-API для внутрішніх викликів
 builder.Services.AddGrpc(o => { o.Interceptors.Add<Microsoft.Extensions.Hosting.Grpc.GrpcServerLoggingInterceptor>(); o.EnableDetailedErrors = builder.Environment.IsDevelopment(); });
@@ -51,6 +60,7 @@ app.UseSwagger();
 app.UseSwaggerUI();
 app.MapControllers();
 app.MapGrpcService<ReviewsGrpcService>();
+app.MapGrpcHealthChecksService();
 app.MapGet("/", () => Results.Redirect("/swagger")).ExcludeFromDescription();
 
 app.Run();

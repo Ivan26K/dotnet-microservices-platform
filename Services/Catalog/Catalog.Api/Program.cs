@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Catalog.Api.Caching;
 using Catalog.Api.Grpc;
+using Catalog.Api.Metrics;
 using Catalog.Api.Infrastructure;
 using Microsoft.Extensions.Hosting.Caching;
 using Microsoft.Extensions.Hosting.Grpc;
@@ -32,6 +33,16 @@ builder.Services.AddScoped<CategoryService>();
 builder.Services.AddScoped<IProductService, CachedProductService>();
 builder.Services.AddScoped<ICategoryService, CachedCategoryService>();
 builder.Services.AddHostedService<CacheWarmupService>();
+builder.Services.AddSingleton<CatalogMetrics>();                  // Лаб. 07: бізнес-метрики
+
+// --- Лаб. 07: readiness — SQL Server (Unhealthy) і Redis (Degraded: кеш необов'язковий)
+var catalogHealth = builder.Services.AddHealthChecks()
+    .AddSqlServer(builder.Configuration.GetConnectionString("CatalogDb")!, name: "sqlserver-catalog", tags: ["ready"], timeout: TimeSpan.FromSeconds(5));
+if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("redis")))
+    catalogHealth.AddRedis(builder.Configuration.GetConnectionString("redis")!, name: "redis", failureStatus: Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Degraded,
+        tags: ["ready"], timeout: TimeSpan.FromSeconds(3));
+builder.Services.AddGrpcHealthChecks();         // gRPC Health Checking Protocol (Лаб. 07)
+
 builder.Services.AddGrpc(o => { o.Interceptors.Add<Microsoft.Extensions.Hosting.Grpc.GrpcServerLoggingInterceptor>(); o.EnableDetailedErrors = builder.Environment.IsDevelopment(); });
 builder.UseGrpcPort();                       // окремий HTTP/2-порт для gRPC (Лаб. 06)
 
@@ -76,6 +87,7 @@ app.UseSwagger();
 app.UseSwaggerUI();
 app.MapControllers();
 app.MapGrpcService<CatalogGrpcService>();
+app.MapGrpcHealthChecksService();
 app.MapGet("/", () => Results.Redirect("/swagger")).ExcludeFromDescription();
 
 app.Run();

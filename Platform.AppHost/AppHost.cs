@@ -24,26 +24,31 @@ var redis = builder.AddRedis("redis")
 // --- Мікросервіси: рядки підключення приходять як ConnectionStrings:<ім'я бази>; WaitFor — не стартувати до готовності БД
 var orders = builder.AddDotnetProject("orders-api", "../Services/Orders/Orders.Api/Orders.Api.csproj")
     .WithReference(ordersDb).WaitFor(ordersDb)
-    .WithHttpEndpoint(name: "grpc", env: "GRPC_PORT");                    // окремий HTTP/2-порт для gRPC (Лаб. 06)
+    .WithHttpEndpoint(name: "grpc", env: "GRPC_PORT")                     // окремий HTTP/2-порт для gRPC (Лаб. 06)
+    .WithHttpHealthCheck("/health");                                      // стан у Dashboard; WaitFor чекає Healthy (Лаб. 07)
 var catalog = builder.AddDotnetProject("catalog-api", "../Services/Catalog/Catalog.Api/Catalog.Api.csproj")
     .WithReference(catalogDb).WaitFor(catalogDb)
     .WithReference(redis).WaitFor(redis)
-    .WithHttpEndpoint(name: "grpc", env: "GRPC_PORT");
+    .WithHttpEndpoint(name: "grpc", env: "GRPC_PORT")
+    .WithHttpHealthCheck("/health");                                     // стан у Dashboard; WaitFor чекає Healthy (Лаб. 07)
 var reviews = builder.AddDotnetProject("reviews-api", "../Services/Reviews/Reviews.WebApi/Reviews.WebApi.csproj")
     .WithReference(reviewsDb).WaitFor(reviewsDb)
-    .WithHttpEndpoint(name: "grpc", env: "GRPC_PORT");
+    .WithHttpEndpoint(name: "grpc", env: "GRPC_PORT")
+    .WithHttpHealthCheck("/health");                                     // стан у Dashboard; WaitFor чекає Healthy (Лаб. 07)
 
 // --- Aggregator: паралельно опитує три сервіси
 var aggregator = builder.AddDotnetProject("aggregator", "../Platform.Aggregator/Platform.Aggregator.csproj")
     .WithReference(orders).WithReference(catalog).WithReference(reviews)
     .WithReference(redis).WaitFor(redis)
-    .WaitFor(orders).WaitFor(catalog).WaitFor(reviews);
+    .WaitFor(orders).WaitFor(catalog).WaitFor(reviews)
+    .WithHttpHealthCheck("/health");                                     // стан у Dashboard; WaitFor чекає Healthy (Лаб. 07)
 
 // --- Gateway (YARP): єдина точка входу на фіксованому порту 5000. Порядок: БД → сервіси → Aggregator → Gateway
 builder.AddDotnetProject("gateway", "../Platform.ApiGateway/Platform.ApiGateway.csproj")
     .WithHttpEndpoint(port: 5000, name: "public")
     .WithReference(orders).WithReference(catalog).WithReference(reviews).WithReference(aggregator)
     .WaitFor(aggregator)
+    .WithHttpHealthCheck("/health", endpointName: "public")
     .WithExternalHttpEndpoints();
 
 builder.Build().Run();

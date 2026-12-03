@@ -161,7 +161,7 @@ public static class CachingExtensions
     {
         builder.Services.AddMemoryCache(o => { o.SizeLimit = 10_000; o.CompactionPercentage = 0.25; });
         if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString(redisConnectionName)))
-            builder.AddRedisDistributedCache(redisConnectionName);          // IDistributedCache + health check + трасування Redis
+            builder.AddRedisDistributedCache(redisConnectionName, s => s.DisableHealthChecks = true);  // HC з Degraded реєструє сервіс (Лаб. 07)          // IDistributedCache + health check + трасування Redis
         else
             builder.Services.AddDistributedMemoryCache();                   // запуск без Aspire/Redis
         builder.Services.AddSingleton<CacheMetrics>();

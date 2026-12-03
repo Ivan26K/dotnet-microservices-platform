@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Hosting.Grpc;
 using Orders.Api.Grpc;
+using Orders.Api.Metrics;
 using Orders.Api.Infrastructure;
 using Orders.Bll.Mapping;
 using Orders.Bll.Services;
@@ -35,7 +36,16 @@ builder.Services.AddAutoMapper(cfg =>
 });
 builder.Services.AddScoped<ICustomerService, CustomerService>();
 builder.Services.AddScoped<IProductService, ProductService>();
-builder.Services.AddScoped<IOrderService, OrderService>();
+builder.Services.AddScoped<OrderService>();
+builder.Services.AddScoped<IOrderService, MeteredOrderService>();   // Лаб. 07: бізнес-метрики (декоратор)
+builder.Services.AddSingleton<OrdersMetrics>();
+builder.Services.AddHostedService<PendingOrdersRefresher>();
+
+// --- Лаб. 07: readiness — SQL Server (тег "ready", таймаут 5 с)
+builder.Services.AddHealthChecks()
+    .AddSqlServer(builder.Configuration.GetConnectionString("OrdersDb")!, name: "sqlserver-orders", tags: ["ready"], timeout: TimeSpan.FromSeconds(5));
+builder.Services.AddGrpcHealthChecks();         // gRPC Health Checking Protocol (Лаб. 07)
+
 
 // --- Лаб. 06: gRPC-API для внутрішніх викликів
 builder.Services.AddGrpc(o => { o.Interceptors.Add<Microsoft.Extensions.Hosting.Grpc.GrpcServerLoggingInterceptor>(); o.EnableDetailedErrors = builder.Environment.IsDevelopment(); });
@@ -70,6 +80,7 @@ app.UseSwagger();
 app.UseSwaggerUI();
 app.MapControllers();
 app.MapGrpcService<OrdersGrpcService>();
+app.MapGrpcHealthChecksService();
 app.MapGet("/", () => Results.Redirect("/swagger")).ExcludeFromDescription();
 
 app.Run();
